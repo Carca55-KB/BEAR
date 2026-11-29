@@ -21,11 +21,11 @@ app.get('/', (req, res) => {
 // POST /api/readings  body: { temperature, humidity, light, distance }
 app.post('/api/readings', async (req, res) => {
   try {
-    const { temperature, humidity, light, distance } = req.body;
+    const { sensor_name, temperature, humidity, light, distance } = req.body;
     const result = await pool.query(
-      `INSERT INTO sensor_readings (temperature, humidity, light, distance)
-       VALUES ($1, $2, $3, $4) RETURNING *`,
-      [temperature ?? null, humidity ?? null, light ?? null, distance ?? null]
+      `INSERT INTO sensor_readings (sensor_name, temperature, humidity, light, distance)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [sensor_name ?? null, temperature ?? null, humidity ?? null, light ?? null, distance ?? null]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
