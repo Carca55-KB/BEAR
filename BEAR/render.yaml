@@ -8,3 +8,13 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bear-db
+          property: connectionString
+
+databases:
+  - name: bear-db
+    databaseName: bear
+    user: bear_user
+    plan: free
