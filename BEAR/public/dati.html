@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BEAR — Dati Sensori</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #fafaf8;
+      --surface: #ffffff;
+      --text: #1a1a1a;
+      --muted: #6b6b6b;
+      --accent: #2d6cdf;
+      --accent-soft: #eaf1fd;
+      --border: #e8e8e4;
+    }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 2rem 1.5rem;
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    a.back {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    h1 { font-size: 1.8rem; margin: 0.6rem 0 0.3rem; letter-spacing: -0.01em; }
+    .sub { color: var(--muted); margin-bottom: 1.6rem; font-size: 0.95rem; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.8rem;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.1rem;
+      text-align: center;
+    }
+    .stat .num { font-size: 1.5rem; font-weight: 800; color: var(--accent); }
+    .stat .label { font-size: 0.8rem; color: var(--muted); }
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 0.75rem 1rem; text-align: left; }
+    th {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    tr:not(:last-child) td { border-bottom: 1px solid var(--border); }
+    tr:hover td { background: #fbfbfa; }
+    .badge {
+      display: inline-block;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.15rem 0.6rem;
+      border-radius: 999px;
+    }
+    .loading, .error { text-align: center; padding: 3rem 1rem; color: var(--muted); }
+    .error { color: #c0392b; }
+    footer { margin-top: 2rem; text-align: center; color: var(--muted); font-size: 0.85rem; }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+
+  <a class="back" href="/">← Torna alla home</a>
+  <h1>Dati dei sensori</h1>
+  <p class="sub">Ultime letture salvate nel database PostgreSQL — aggiornate automaticamente.</p>
+
+  <div class="stats" id="stats">
+    <div class="stat"><div class="num" id="count">–</div><div class="label">letture totali</div></div>
+    <div class="stat"><div class="num" id="avgTemp">–</div><div class="label">temp. media (°C)</div></div>
+    <div class="stat"><div class="num" id="avgHum">–</div><div class="label">umidità media (%)</div></div>
+    <div class="stat"><div class="num" id="avgLight">–</div><div class="label">luce media</div></div>
+  </div>
+
+  <div class="table-wrap" id="tableWrap">
+    <div class="loading" id="loading">Caricamento dati dal database…</div>
+    <table id="table" hidden>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Sensore</th>
+          <th>Temperatura</th>
+          <th>Umidità</th>
+          <th>Luce</th>
+          <th>Distanza</th>
+          <th>Data</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+
+  <footer>
+    API dati: <a href="/api/readings">/api/readings</a> · <a href="/">Home</a>
+  </footer>
+
+  <script>
+    async function load() {
+      try {
+        const res = await fetch('/api/readings?limit=100');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const rows = await res.json();
+
+        document.getElementById('count').textContent = rows.length;
+
+        const avg = (arr, key) => {
+          const vals = arr.map(r => Number(r[key])).filter(v => !isNaN(v));
+          return vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '–';
+        };
+        document.getElementById('avgTemp').textContent = avg(rows, 'temperature');
+        document.getElementById('avgHum').textContent = avg(rows, 'humidity');
+        document.getElementById('avgLight').textContent = avg(rows, 'light');
+
+        const tbody = document.getElementById('tbody');
+        tbody.innerHTML = rows.map(r => `
+          <tr>
+            <td>${r.id}</td>
+            <td><span class="badge">${r.sensor_name || 'sensore'}</span></td>
+            <td>${r.temperature ?? '–'} °C</td>
+            <td>${r.humidity ?? '–'} %</td>
+            <td>${r.light ?? '–'}</td>
+            <td>${r.distance ?? '–'} cm</td>
+            <td>${new Date(r.created_at).toLocaleString('it-IT')}</td>
+          </tr>
+        `).join('');
+
+        document.getElementById('loading').hidden = true;
+        document.getElementById('table').hidden = false;
+      } catch (err) {
+        document.getElementById('loading').className = 'error';
+        document.getElementById('loading').textContent = 'Errore nel caricamento: ' + err.message;
+      }
+    }
+    load();
+    setInterval(load, 30000); // aggiorna ogni 30 secondi
+  </script>
+
+</body>
+</html>
