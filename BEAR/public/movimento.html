@@ -117,7 +117,9 @@
 
   <a class="back" href="/">← Torna alla home</a>
   <h1>Comandi movimento</h1>
-  <p class="sub">Interfaccia di controllo rover — 2 motori, comandi HIGH / LOW.</p>
+  <p class="sub">Interfaccia di controllo rover — 2 motori, comandi HIGH / LOW.
+    <a href="#" id="logout" style="color: var(--accent); font-weight: 600;">Esci</a>
+  </p>
 
   <div class="panel">
     <div class="dpad">
@@ -153,15 +155,23 @@
     // Invia il comando al sito → database → ESP32
     async function sendCommand(dir) {
       try {
-        await fetch('/api/motors', {
+        const res = await fetch('/api/motors', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ direction: dir }),
         });
+        if (res.status === 401) location.href = '/login.html';  // sessione scaduta
       } catch (err) {
         console.error('Errore invio comando:', err);
       }
     }
+
+    // Logout
+    document.getElementById('logout').addEventListener('click', async (e) => {
+      e.preventDefault();
+      await fetch('/api/logout', { method: 'POST' });
+      location.href = '/login.html';
+    });
 
     // Comando attivo SOLO mentre il pulsante è premuto
     function press(dir) {

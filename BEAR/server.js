@@ -1,11 +1,89 @@
 const express = require('express');
 const path = require('path');
+const crypto = require('crypto');
 const { pool, initDb } = require('./db');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// ============ CREDENZIALI FISSE ============
+// Su Render: impostale come Environment Variables LOGIN_USER / LOGIN_PASSWORD
+// (i valori sotto servono solo per prove in locale)
+const LOGIN_USER = process.env.LOGIN_USER || 'admin';
+const LOGIN_PASSWORD = process.env.LOGIN_PASSWORD || 'rover2026';
+const SESSION_SECRET = process.env.SESSION_SECRET || 'bear-session-secret';
+const SESSION_DAYS = 7;
+
 app.use(express.json());
+
+// ============ SESSIONE (cookie firmato) ============
+function hmac(data) {
+  return crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('hex');
+}
+
+function createToken() {
+  const ts = Date.now().toString();
+  return `${ts}.${hmac(ts)}`;
+}
+
+function isValidToken(token) {
+  if (!token || !token.includes('.')) return false;
+  const [ts, sig] = token.split('.');
+  if (hmac(ts) !== sig) return false;                       // firma non valida
+  const age = Date.now() - Number(ts);
+  return age > 0 && age < SESSION_DAYS * 86400000;          // non scaduto
+}
+
+function parseCookies(req) {
+  const out = {};
+  (req.headers.cookie || '').split(';').forEach(p => {
+    const i = p.indexOf('=');
+    if (i > -1) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim());
+  });
+  return out;
+}
+
+// Middleware: blocca tutto ciò che richiede login
+function requireAuth(req, res, next) {
+  const token = parseCookies(req).session;
+  if (isValidToken(token)) return next();
+  if (req.path.endsWith('.html') || req.path === '/') {
+    return res.redirect('/login.html');          // pagine: rimanda al login
+  }
+  res.status(401).json({ error: 'Non autenticato' });  // API: 401
+}
+
+// Login
+app.post('/api/login', (req, res) => {
+  const { username, password } = req.body || {};
+  if (username === LOGIN_USER && password === LOGIN_PASSWORD) {
+    return res
+      .cookie('session', createToken(), {
+        httpOnly: true,
+        maxAge: SESSION_DAYS * 86400000,
+        sameSite: 'lax',
+      })
+      .json({ ok: true });
+  }
+  res.status(401).json({ error: 'Credenziali errate' });
+});
+
+// Logout
+app.post('/api/logout', (req, res) => {
+  res.clearCookie('session').json({ ok: true });
+});
+
+// Verifica sessione (utile alla pagina per sapere se è loggata)
+app.get('/api/session', (req, res) => {
+  const ok = isValidToken(parseCookies(req).session);
+  res.json({ authenticated: ok });
+});
+
+
+// Pagina protetta: movimento richiede login
+app.get('/movimento.html', requireAuth, (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'movimento.html'));
+});
 
 // Cartella con le pagine statiche (Bear.html, css, js, immagini...)
 app.use(express.static(path.join(__dirname, 'public')));
@@ -55,8 +133,8 @@ app.get('/api/readings', async (req, res) => {
 const VALID_DIRS = ['AVANTI', 'INDIETRO', 'SINISTRA', 'DESTRA', 'STOP'];
 
 // Salva il comando di movimento (lo chiama il sito quando premi un pulsante)
-// POST /api/motors  body: { direction: "AVANTI" }
-app.post('/api/motors', async (req, res) => {
+// POST /api/motors  body: { direction: "AVANTI" }   → richiede login
+app.post('/api/motors', requireAuth, async (req, res) => {
   try {
     const { direction } = req.body;
     if (!VALID_DIRS.includes(direction)) {

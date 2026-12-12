@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BEAR — Accesso</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #fafaf8;
+      --surface: #ffffff;
+      --text: #1a1a1a;
+      --muted: #6b6b6b;
+      --accent: #2d6cdf;
+      --accent-soft: #eaf1fd;
+      --border: #e8e8e4;
+      --danger: #c0392b;
+    }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2.2rem 2rem;
+      width: 100%;
+      max-width: 380px;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.06);
+    }
+    .logo {
+      font-weight: 700;
+      font-size: 1.3rem;
+      letter-spacing: 0.25em;
+      text-align: center;
+      margin-bottom: 0.3rem;
+    }
+    .logo span { color: var(--accent); }
+    .sub { text-align: center; color: var(--muted); font-size: 0.9rem; margin-bottom: 1.8rem; }
+    label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    input {
+      width: 100%;
+      padding: 0.75rem 0.9rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 1rem;
+      background: var(--bg);
+      margin-bottom: 1.1rem;
+      transition: border-color 0.15s;
+    }
+    input:focus { outline: none; border-color: var(--accent); }
+    button {
+      width: 100%;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 0.8rem;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: transform 0.12s, box-shadow 0.15s;
+    }
+    button:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(45,108,223,0.25); }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .error {
+      background: #fdecea;
+      color: var(--danger);
+      border: 1px solid #f5c6c2;
+      border-radius: 8px;
+      padding: 0.6rem 0.8rem;
+      font-size: 0.88rem;
+      margin-bottom: 1rem;
+      display: none;
+    }
+    .back { display: block; text-align: center; margin-top: 1.3rem; font-size: 0.85rem; }
+    .back a { color: var(--accent); text-decoration: none; }
+    @media (pointer: coarse) {
+      input { font-size: 16px; padding: 0.9rem; }  /* 16px evita zoom automatico iOS */
+      button { padding: 0.95rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <div class="logo">B<span>E</span>AR</div>
+    <div class="sub">Accedi per comandare il rover</div>
+
+    <div class="error" id="error"></div>
+
+    <form id="loginForm">
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" required />
+
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required />
+
+      <button type="submit" id="btn">Accedi</button>
+    </form>
+
+    <div class="back"><a href="/">← Torna alla home</a></div>
+  </div>
+
+  <script>
+    const form = document.getElementById('loginForm');
+    const err = document.getElementById('error');
+    const btn = document.getElementById('btn');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Accesso in corso…';
+
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value,
+          }),
+        });
+
+        if (res.ok) {
+          location.href = '/movimento.html';   // login riuscito
+        } else {
+          const data = await res.json().catch(() => ({}));
+          err.textContent = data.error || 'Errore durante l\'accesso';
+          err.style.display = 'block';
+        }
+      } catch (e2) {
+        err.textContent = 'Errore di connessione';
+        err.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Accedi';
+      }
+    });
+  </script>
+
+</body>
+</html>

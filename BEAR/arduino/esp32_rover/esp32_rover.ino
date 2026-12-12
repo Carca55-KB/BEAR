@@ -21,20 +21,17 @@
 #include <WiFiClientSecure.h>
 
 // ============ CONFIGURAZIONE — DA COMPILARE ============
-const char* WIFI_SSID = "NOME_RETE_WIFI";      // <-- il tuo WiFi
-const char* WIFI_PASS = "PASSWORD_WIFI";       // <-- la tua password
+const char* WIFI_SSID = "FASTWEB-A23C88";      // <-- il tuo WiFi
+const char* WIFI_PASS = "YR3NN1Y1ZE";       // <-- la tua password
 const char* API_URL   = "https://bear-me0e.onrender.com/api/motors";
 
 // ============ PIN DRIVER MOTORI (L298N) ============
 // Motore sinistro
-const int IN1 = 26;   // avanti/indietro motore sinistro
-const int IN2 = 27;
+const int IN1 = 18;   // avanti/indietro motore sinistro
+const int IN2 = 5;
 // Motore destro
-const int IN3 = 32;   // avanti/indietro motore destro
-const int IN4 = 33;
-// Abilitazione motori (PWM) — collegare a 5V sul L298N oppure a pin PWM
-const int ENA = 25;
-const int ENB = 14;
+const int IN3 = 17;   // avanti/indietro motore destro
+const int IN4 = 16;
 
 // ============ COSTANTI ============
 const unsigned long POLL_INTERVAL = 300;     // ms tra una lettura e l'altra
@@ -110,14 +107,11 @@ void pollServer() {
 //  SETUP
 // --------------------------------------------------------
 void setup() {
-  Serial.begin(115200);
+  Serial.begin(9600);
   Serial.println("\nBEAR Rover — avvio...");
 
   pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT);
   pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT);
-  pinMode(ENA, OUTPUT); pinMode(ENB, OUTPUT);
-  digitalWrite(ENA, HIGH);   // motore sinistro sempre abilitato (velocità piena)
-  digitalWrite(ENB, HIGH);   // motore destro sempre abilitato
   applyCommand("STOP");
 
   // Connessione WiFi (massimo 20 secondi, poi riprova in loop)
