@@ -150,6 +150,19 @@
     const pinsEl  = document.getElementById('pins');
     const buttons = document.querySelectorAll('.dir');
 
+    // Invia il comando al sito → database → ESP32
+    async function sendCommand(dir) {
+      try {
+        await fetch('/api/motors', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ direction: dir }),
+        });
+      } catch (err) {
+        console.error('Errore invio comando:', err);
+      }
+    }
+
     // Comando attivo SOLO mentre il pulsante è premuto
     function press(dir) {
       const pins = PIN_MAP[dir];
@@ -157,8 +170,7 @@
       stateEl.textContent = dir;
       pinsEl.textContent  = `left: ${pins.left} · right: ${pins.right}`;
       buttons.forEach(b => b.classList.toggle('active', b.dataset.dir === dir));
-      console.log('Comando:', dir, pins);
-      // TODO (prossimo passaggio): inviare i pin all'Arduino tramite API
+      sendCommand(dir);
     }
 
     // Al rilascio → sempre STOP
@@ -167,7 +179,7 @@
       stateEl.textContent = 'STOP';
       pinsEl.textContent  = `left: ${pins.left} · right: ${pins.right}`;
       buttons.forEach(b => b.classList.remove('active'));
-      console.log('Comando: STOP', pins);
+      sendCommand('STOP');
     }
 
     // --- Mouse ---

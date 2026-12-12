@@ -19,6 +19,12 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     ALTER TABLE sensor_readings ADD COLUMN IF NOT EXISTS sensor_name TEXT;
+
+    CREATE TABLE IF NOT EXISTS motor_commands (
+      id SERIAL PRIMARY KEY,
+      direction TEXT NOT NULL CHECK (direction IN ('AVANTI','INDIETRO','SINISTRA','DESTRA','STOP')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
   `);
 }
 
