@@ -109,8 +109,18 @@
     .hint { font-size: 0.8rem; color: var(--muted); text-align: center; }
 
     @media (max-width: 480px) {
-      .dpad { grid-template-columns: repeat(3, 70px); grid-template-rows: repeat(3, 70px); }
-      .dir { font-size: 1.6rem; }
+      body { padding: 1.2rem 1rem; }
+      .dpad { grid-template-columns: repeat(3, 78px); grid-template-rows: repeat(3, 78px); gap: 8px; }
+      .dir { font-size: 1.7rem; border-radius: 14px; }
+      .panel { padding: 1.8rem 1rem; }
+      .status { max-width: 100%; }
+    }
+
+    /* Smartphone: bottoni più grandi e niente zoom/scroll indesiderati */
+    @media (pointer: coarse) {
+      .dpad { grid-template-columns: repeat(3, 86px); grid-template-rows: repeat(3, 86px); gap: 12px; }
+      .dir { font-size: 2rem; touch-action: manipulation; }
+      .hint { font-size: 0.85rem; }
     }
   </style>
 </head>
@@ -135,7 +145,8 @@
       <div class="pins" id="pins">left: LOW · right: LOW</div>
     </div>
 
-    <div class="hint">Usa i tasti ▲ ▼ ◀ ▶ oppure le frecce della tastiera · STOP = motori fermi</div>
+    <div class="hint">Tieni premuto un pulsante per muovere il rover · al rilascio si ferma da solo<br>
+      Da smartphone: usa i pulsanti · da PC: usale o premi le frecce della tastiera</div>
   </div>
 
   <script>
@@ -152,31 +163,68 @@
     const pinsEl  = document.getElementById('pins');
     const buttons = document.querySelectorAll('.dir');
 
-    function setDirection(dir) {
+    // Comando attivo SOLO mentre il pulsante è premuto
+    function press(dir) {
       const pins = PIN_MAP[dir];
       if (!pins) return;
-
       stateEl.textContent = dir;
       pinsEl.textContent  = `left: ${pins.left} · right: ${pins.right}`;
-
       buttons.forEach(b => b.classList.toggle('active', b.dataset.dir === dir));
-
-      // TODO (prossimo passaggio): inviare i pin all'Arduino tramite API
       console.log('Comando:', dir, pins);
+      // TODO (prossimo passaggio): inviare i pin all'Arduino tramite API
     }
 
-    buttons.forEach(b => b.addEventListener('click', () => setDirection(b.dataset.dir)));
+    // Al rilascio → sempre STOP
+    function release() {
+      const pins = PIN_MAP.STOP;
+      stateEl.textContent = 'STOP';
+      pinsEl.textContent  = `left: ${pins.left} · right: ${pins.right}`;
+      buttons.forEach(b => b.classList.remove('active'));
+      console.log('Comando: STOP', pins);
+    }
 
-    // Tastiera: frecce
+    // --- Mouse ---
+    buttons.forEach(b => {
+      b.addEventListener('mousedown', (e) => { e.preventDefault(); press(b.dataset.dir); });
+      b.addEventListener('mouseup', release);
+      b.addEventListener('mouseleave', release); // se esco col mouse premuto → stop
+    });
+
+    // --- Tocco (smartphone) ---
+    buttons.forEach(b => {
+      b.addEventListener('touchstart', (e) => { e.preventDefault(); press(b.dataset.dir); }, { passive: false });
+      b.addEventListener('touchend', release);
+      b.addEventListener('touchcancel', release);
+    });
+
+    // --- Tastiera ---
     const KEY_MAP = {
       ArrowUp: 'AVANTI', ArrowDown: 'INDIETRO',
       ArrowLeft: 'SINISTRA', ArrowRight: 'DESTRA',
       ' ': 'STOP', Escape: 'STOP',
     };
+    let keyActive = false;
     document.addEventListener('keydown', (e) => {
       const dir = KEY_MAP[e.key];
-      if (dir) { e.preventDefault(); setDirection(dir); }
+      if (dir && !keyActive && dir !== 'STOP') {
+        e.preventDefault();
+        keyActive = true;
+        press(dir);
+      } else if ((e.key === ' ' || e.key === 'Escape')) {
+        e.preventDefault();
+        release();
+      }
     });
+    document.addEventListener('keyup', (e) => {
+      if (KEY_MAP[e.key] && KEY_MAP[e.key] !== 'STOP') {
+        keyActive = false;
+        release();
+      }
+    });
+
+    // Sicurezza: se la finestra perde il focus → stop
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
   </script>
 
 </body>
