@@ -77,6 +77,20 @@
     .error { color: #c0392b; }
     footer { margin-top: 2rem; text-align: center; color: var(--muted); font-size: 0.85rem; }
     footer a { color: var(--accent); text-decoration: none; }
+
+    /* Smartphone: layout compatto */
+    @media (max-width: 600px) {
+      body { padding: 1.2rem 1rem; }
+      h1 { font-size: 1.5rem; }
+      th, td { padding: 0.6rem 0.7rem; font-size: 0.82rem; }
+      .stat { padding: 0.9rem; }
+      .stat .num { font-size: 1.3rem; }
+    }
+
+    /* Smartphone: niente ritardi al tap */
+    @media (pointer: coarse) {
+      a { touch-action: manipulation; padding: 0.3rem 0; }
+    }
   </style>
 </head>
 <body>

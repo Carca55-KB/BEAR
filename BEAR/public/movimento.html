@@ -78,17 +78,6 @@
 
     .up    { grid-column: 2; grid-row: 1; }
     .left  { grid-column: 1; grid-row: 2; }
-    .stop  {
-      grid-column: 2; grid-row: 2;
-      background: #fdecea;
-      border-color: #f5c6c2;
-      color: #c0392b;
-      font-size: 0.8rem;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-    }
-    .stop:hover { background: #f9d4d1; border-color: #e74c3c; box-shadow: none; }
-    .stop:active, .stop.active { background: #e74c3c; color: #fff; border-color: #e74c3c; }
     .right { grid-column: 3; grid-row: 2; }
     .down  { grid-column: 2; grid-row: 3; }
 
@@ -134,7 +123,6 @@
     <div class="dpad">
       <button class="dir up"    data-dir="AVANTI"     title="Avanti">▲</button>
       <button class="dir left"  data-dir="SINISTRA"   title="Sinistra">◀</button>
-      <button class="dir stop"  data-dir="STOP"       title="Fermo">STOP</button>
       <button class="dir right" data-dir="DESTRA"     title="Destra">▶</button>
       <button class="dir down"  data-dir="INDIETRO"   title="Indietro">▼</button>
     </div>
@@ -145,8 +133,7 @@
       <div class="pins" id="pins">left: LOW · right: LOW</div>
     </div>
 
-    <div class="hint">Tieni premuto un pulsante per muovere il rover · al rilascio si ferma da solo<br>
-      Da smartphone: usa i pulsanti · da PC: usale o premi le frecce della tastiera</div>
+    <div class="hint">Tieni premuto un pulsante per muovere il rover · al rilascio si ferma da solo<br>Da smartphone: usa i pulsanti · da PC: usa le frecce della tastiera</div>
   </div>
 
   <script>
