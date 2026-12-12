@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BEAR — Movimento Rover</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #fafaf8;
+      --surface: #ffffff;
+      --text: #1a1a1a;
+      --muted: #6b6b6b;
+      --accent: #2d6cdf;
+      --accent-soft: #eaf1fd;
+      --border: #e8e8e4;
+    }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 2rem 1.5rem;
+      max-width: 1000px;
+      margin: 0 auto;
+      min-height: 100vh;
+    }
+    a.back { color: var(--accent); text-decoration: none; font-size: 0.9rem; font-weight: 600; }
+    h1 { font-size: 1.8rem; margin: 0.6rem 0 0.3rem; letter-spacing: -0.01em; }
+    .sub { color: var(--muted); margin-bottom: 2rem; font-size: 0.95rem; }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2.5rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
+    }
+
+    /* ---- Croce dei bottoni ---- */
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 84px);
+      grid-template-rows: repeat(3, 84px);
+      gap: 10px;
+      justify-content: center;
+    }
+
+    .dir {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: 16px;
+      font-size: 2rem;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.1s, background 0.15s, box-shadow 0.15s;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .dir:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      box-shadow: 0 4px 14px rgba(45, 108, 223, 0.18);
+    }
+    .dir:active, .dir.active {
+      transform: scale(0.94);
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .dir:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+    .up    { grid-column: 2; grid-row: 1; }
+    .left  { grid-column: 1; grid-row: 2; }
+    .stop  {
+      grid-column: 2; grid-row: 2;
+      background: #fdecea;
+      border-color: #f5c6c2;
+      color: #c0392b;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    .stop:hover { background: #f9d4d1; border-color: #e74c3c; box-shadow: none; }
+    .stop:active, .stop.active { background: #e74c3c; color: #fff; border-color: #e74c3c; }
+    .right { grid-column: 3; grid-row: 2; }
+    .down  { grid-column: 2; grid-row: 3; }
+
+    /* ---- Stato ---- */
+    .status {
+      width: 100%;
+      max-width: 420px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.2rem;
+      text-align: center;
+    }
+    .status .label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .status .value { font-size: 1.3rem; font-weight: 800; color: var(--accent); margin-top: 0.2rem; }
+    .status .pins { font-size: 0.82rem; color: var(--muted); margin-top: 0.4rem; font-family: ui-monospace, monospace; }
+
+    .hint { font-size: 0.8rem; color: var(--muted); text-align: center; }
+
+    @media (max-width: 480px) {
+      .dpad { grid-template-columns: repeat(3, 70px); grid-template-rows: repeat(3, 70px); }
+      .dir { font-size: 1.6rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <a class="back" href="/">← Torna alla home</a>
+  <h1>Comandi movimento</h1>
+  <p class="sub">Interfaccia di controllo rover — 2 motori, comandi HIGH / LOW.</p>
+
+  <div class="panel">
+    <div class="dpad">
+      <button class="dir up"    data-dir="AVANTI"     title="Avanti">▲</button>
+      <button class="dir left"  data-dir="SINISTRA"   title="Sinistra">◀</button>
+      <button class="dir stop"  data-dir="STOP"       title="Fermo">STOP</button>
+      <button class="dir right" data-dir="DESTRA"     title="Destra">▶</button>
+      <button class="dir down"  data-dir="INDIETRO"   title="Indietro">▼</button>
+    </div>
+
+    <div class="status">
+      <div class="label">Stato attuale</div>
+      <div class="value" id="state">STOP</div>
+      <div class="pins" id="pins">left: LOW · right: LOW</div>
+    </div>
+
+    <div class="hint">Usa i tasti ▲ ▼ ◀ ▶ oppure le frecce della tastiera · STOP = motori fermi</div>
+  </div>
+
+  <script>
+    // Mappa direzione → stato pin (2 motori: LEFT / RIGHT)
+    const PIN_MAP = {
+      AVANTI:   { left: 'HIGH', right: 'HIGH' },
+      INDIETRO: { left: 'LOW',  right: 'LOW'  },
+      SINISTRA: { left: 'LOW',  right: 'HIGH' },
+      DESTRA:   { left: 'HIGH', right: 'LOW'  },
+      STOP:     { left: 'LOW',  right: 'LOW'  },
+    };
+
+    const stateEl = document.getElementById('state');
+    const pinsEl  = document.getElementById('pins');
+    const buttons = document.querySelectorAll('.dir');
+
+    function setDirection(dir) {
+      const pins = PIN_MAP[dir];
+      if (!pins) return;
+
+      stateEl.textContent = dir;
+      pinsEl.textContent  = `left: ${pins.left} · right: ${pins.right}`;
+
+      buttons.forEach(b => b.classList.toggle('active', b.dataset.dir === dir));
+
+      // TODO (prossimo passaggio): inviare i pin all'Arduino tramite API
+      console.log('Comando:', dir, pins);
+    }
+
+    buttons.forEach(b => b.addEventListener('click', () => setDirection(b.dataset.dir)));
+
+    // Tastiera: frecce
+    const KEY_MAP = {
+      ArrowUp: 'AVANTI', ArrowDown: 'INDIETRO',
+      ArrowLeft: 'SINISTRA', ArrowRight: 'DESTRA',
+      ' ': 'STOP', Escape: 'STOP',
+    };
+    document.addEventListener('keydown', (e) => {
+      const dir = KEY_MAP[e.key];
+      if (dir) { e.preventDefault(); setDirection(dir); }
+    });
+  </script>
+
+</body>
+</html>
