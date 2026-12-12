@@ -19,11 +19,15 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
+#include "secrets.h" 
 
-// ============ CONFIGURAZIONE — DA COMPILARE ============
-const char* WIFI_SSID = "FASTWEB-A23C88";      // <-- il tuo WiFi
-const char* WIFI_PASS = "YR3NN1Y1ZE";       // <-- la tua password
+// ============ CONFIGURAZIONE ============
+// SSID e password arrivano da secrets.h (file locale, non su GitHub)
+const char* WIFI_SSID = WIFI_SSID_DEF;
+const char* WIFI_PASS = WIFI_PASS_DEF;
 const char* API_URL   = "https://bear-me0e.onrender.com/api/motors";
+const char* HB_URL    = "https://bear-me0e.onrender.com/api/devices/heartbeat";
+const char* DEVICE_NAME = "ESP32-rover";       // nome mostrato sul sito
 
 // ============ PIN DRIVER MOTORI (L298N) ============
 // Motore sinistro
@@ -36,9 +40,11 @@ const int IN4 = 16;
 // ============ COSTANTI ============
 const unsigned long POLL_INTERVAL = 300;     // ms tra una lettura e l'altra
 const unsigned long STOP_TIMEOUT  = 2000;    // ms senza comandi -> STOP di sicurezza
+const unsigned long HB_INTERVAL   = 5000;    // ms tra un heartbeat e l'altro
 
 unsigned long lastPoll   = 0;
 unsigned long lastCmdMs  = 0;
+unsigned long lastHb     = 0;
 String currentDir = "STOP";
 
 // --------------------------------------------------------
@@ -104,6 +110,25 @@ void pollServer() {
 }
 
 // --------------------------------------------------------
+//  Heartbeat: annuncia al sito che è vivo (e l'IP)
+// --------------------------------------------------------
+void sendHeartbeat() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+  if (!http.begin(client, HB_URL)) return;
+  http.addHeader("Content-Type", "application/json");
+
+  String body = "{\"name\":\"" + String(DEVICE_NAME) +
+                "\",\"ip\":\"" + WiFi.localIP().toString() + "\"}";
+  http.POST(body);
+  http.end();
+}
+
+// --------------------------------------------------------
 //  SETUP
 // --------------------------------------------------------
 void setup() {
@@ -149,6 +174,12 @@ void loop() {
   if (millis() - lastPoll >= POLL_INTERVAL) {
     lastPoll = millis();
     pollServer();
+  }
+
+  // Heartbeat periodico
+  if (millis() - lastHb >= HB_INTERVAL) {
+    lastHb = millis();
+    sendHeartbeat();
   }
 
   // Sicurezza: nessun comando da troppo tempo -> STOP

@@ -25,6 +25,12 @@ async function initDb() {
       direction TEXT NOT NULL CHECK (direction IN ('AVANTI','INDIETRO','SINISTRA','DESTRA','STOP')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+
+    CREATE TABLE IF NOT EXISTS devices (
+      name TEXT PRIMARY KEY,
+      ip TEXT,
+      last_seen TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
   `);
 }
 

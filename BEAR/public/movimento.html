@@ -96,6 +96,34 @@
     .status .value { font-size: 1.3rem; font-weight: 800; color: var(--accent); margin-top: 0.2rem; }
     .status .pins { font-size: 0.82rem; color: var(--muted); margin-top: 0.4rem; font-family: ui-monospace, monospace; }
 
+    /* ---- Stato dispositivo ---- */
+    .device {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.9rem 1.2rem;
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+    }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #b0b0b0;
+      flex-shrink: 0;
+      transition: background 0.3s;
+    }
+    .dot.on  { background: #27ae60; box-shadow: 0 0 0 4px rgba(39, 174, 96, 0.18); }
+    .dot.off { background: #e74c3c; box-shadow: 0 0 0 4px rgba(231, 76, 60, 0.15); }
+    .device .txt { text-align: left; }
+    .device .state { font-weight: 700; font-size: 0.95rem; }
+    .device .state.on  { color: #27ae60; }
+    .device .state.off { color: #e74c3c; }
+    .device .meta { font-size: 0.8rem; color: var(--muted); }
+
     .hint { font-size: 0.8rem; color: var(--muted); text-align: center; }
 
     @media (max-width: 480px) {
@@ -123,6 +151,14 @@
   </p>
 
   <div class="panel">
+    <div class="device">
+      <div class="dot" id="devDot"></div>
+      <div class="txt">
+        <div class="state" id="devState">Ricerca dispositivo…</div>
+        <div class="meta" id="devMeta">-</div>
+      </div>
+    </div>
+
     <div class="dpad">
       <button class="dir up"    data-dir="AVANTI"     title="Avanti">▲</button>
       <button class="dir left"  data-dir="SINISTRA"   title="Sinistra">◀</button>
@@ -235,6 +271,46 @@
     // Sicurezza: se la finestra perde il focus → stop
     window.addEventListener('blur', release);
     document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+
+    // ---- Stato dispositivo (ESP32) ----
+    const devDot = document.getElementById('devDot');
+    const devState = document.getElementById('devState');
+    const devMeta = document.getElementById('devMeta');
+
+    async function checkDevices() {
+      try {
+        const res = await fetch('/api/devices');
+        if (!res.ok) return;
+        const devices = await res.json();
+
+        if (devices.length === 0) {
+          devDot.className = 'dot off';
+          devState.className = 'state off';
+          devState.textContent = 'Nessun dispositivo registrato';
+          devMeta.textContent = 'L\'ESP32 non si è mai connesso';
+          return;
+        }
+
+        // Prende il dispositivo visto per ultimo (più probabile sia quello attivo)
+        const d = devices[0];
+        if (d.online) {
+          devDot.className = 'dot on';
+          devState.className = 'state on';
+          devState.textContent = `${d.name} connesso`;
+          devMeta.textContent = `IP: ${d.ip || 'n/d'} · ultimo contatto: ${new Date(d.last_seen).toLocaleTimeString('it-IT')}`;
+        } else {
+          devDot.className = 'dot off';
+          devState.className = 'state off';
+          devState.textContent = `${d.name} disconnesso`;
+          devMeta.textContent = `Ultimo contatto: ${new Date(d.last_seen).toLocaleString('it-IT')}`;
+        }
+      } catch (e) {
+        devState.className = 'state off';
+        devState.textContent = 'Errore verifica stato';
+      }
+    }
+    checkDevices();
+    setInterval(checkDevices, 5000);
   </script>
 
 </body>

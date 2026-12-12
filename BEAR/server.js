@@ -168,6 +168,49 @@ app.get('/api/motors', async (req, res) => {
   }
 });
 
+// ---- API Dispositivi (stato connessione) ----
+
+// L'ESP32 si annuncia periodicamente qui (senza login: è una macchina)
+// POST /api/devices/heartbeat  body: { name: "ESP32-rover", ip: "..." }
+const HEARTBEAT_ONLINE_MS = 15000;   // connesso se visto negli ultimi 15s
+
+app.post('/api/devices/heartbeat', async (req, res) => {
+  try {
+    const { name, ip } = req.body || {};
+    if (!name) return res.status(400).json({ error: 'name mancante' });
+    await pool.query(
+      `INSERT INTO devices (name, ip, last_seen) VALUES ($1, $2, now())
+       ON CONFLICT (name) DO UPDATE SET ip = EXCLUDED.ip, last_seen = now()`,
+      [name, ip || null]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Errore heartbeat:', err.message);
+    res.status(500).json({ error: 'Errore heartbeat' });
+  }
+});
+
+// Lista dispositivi con stato online/offline (la legge il sito)
+// GET /api/devices
+app.get('/api/devices', async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT name, ip, last_seen FROM devices ORDER BY last_seen DESC'
+    );
+    const now = Date.now();
+    const devices = result.rows.map(d => ({
+      name: d.name,
+      ip: d.ip,
+      last_seen: d.last_seen,
+      online: now - new Date(d.last_seen).getTime() < HEARTBEAT_ONLINE_MS,
+    }));
+    res.json(devices);
+  } catch (err) {
+    console.error('Errore dispositivi:', err.message);
+    res.status(500).json({ error: 'Errore lettura dispositivi' });
+  }
+});
+
 // Health check
 app.get('/api/health', async (req, res) => {
   try {
