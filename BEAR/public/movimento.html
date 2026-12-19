@@ -29,6 +29,7 @@
     a.back { color: var(--accent); text-decoration: none; font-size: 0.9rem; font-weight: 600; }
     h1 { font-size: 1.8rem; margin: 0.6rem 0 0.3rem; letter-spacing: -0.01em; }
     .sub { color: var(--muted); margin-bottom: 2rem; font-size: 0.95rem; }
+    .sub a { color: var(--accent); font-weight: 600; text-decoration: none; }
 
     .panel {
       background: var(--surface);
@@ -40,6 +41,30 @@
       align-items: center;
       gap: 1.5rem;
     }
+
+    /* ---- Bottoni schermo intero ---- */
+    .fs-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 0.8rem 1.6rem;
+      border-radius: 10px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: transform 0.12s, box-shadow 0.15s;
+    }
+    .fs-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(45,108,223,0.28); }
+    .fs-btn.ghost {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .fs-btn.ghost:hover { color: var(--text); box-shadow: none; }
 
     /* ---- Croce dei bottoni ---- */
     .dpad {
@@ -125,6 +150,71 @@
     .device .meta { font-size: 0.8rem; color: var(--muted); }
 
     .hint { font-size: 0.8rem; color: var(--muted); text-align: center; }
+    kbd {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-bottom-width: 2px;
+      border-radius: 5px;
+      padding: 0.05rem 0.35rem;
+      font-family: ui-monospace, monospace;
+      font-size: 0.82em;
+      color: var(--text);
+    }
+
+    /* ======================================================
+       OVERLAY SCHERMO INTERO
+       ====================================================== */
+    .fs-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: var(--bg);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2rem;
+      padding: 1.5rem;
+      overflow: auto;
+    }
+    .fs-overlay.open { display: flex; }
+
+    .fs-top {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1rem 1.4rem;
+      flex-wrap: wrap;
+    }
+    .fs-top .device { width: auto; min-width: 260px; margin: 0; }
+    .fs-top .status { width: auto; min-width: 210px; padding: 0.6rem 1rem; }
+    .fs-top .status .value { font-size: 1.1rem; }
+
+    /* Croce più grande in schermo intero */
+    .fs-overlay .dpad {
+      grid-template-columns: repeat(3, clamp(90px, 16vh, 140px));
+      grid-template-rows: repeat(3, clamp(90px, 16vh, 140px));
+      gap: clamp(10px, 2vh, 18px);
+    }
+    .fs-overlay .dir { font-size: clamp(2rem, 6vh, 3.2rem); border-radius: 22px; }
+
+    .fs-bottom {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1.2rem;
+      padding: 1rem 1.4rem;
+      flex-wrap: wrap;
+    }
 
     @media (max-width: 480px) {
       body { padding: 1.2rem 1rem; }
@@ -132,6 +222,8 @@
       .dir { font-size: 1.7rem; border-radius: 14px; }
       .panel { padding: 1.8rem 1rem; }
       .status { max-width: 100%; }
+      .fs-top { position: static; justify-content: center; }
+      .fs-bottom { position: static; }
     }
 
     /* Smartphone: bottoni più grandi e niente zoom/scroll indesiderati */
@@ -147,32 +239,70 @@
   <a class="back" href="/">← Torna alla home</a>
   <h1>Comandi movimento</h1>
   <p class="sub">Interfaccia di controllo rover — 2 motori, comandi HIGH / LOW.
-    <a href="#" id="logout" style="color: var(--accent); font-weight: 600;">Esci</a>
+    <a href="#" id="logout">Esci</a>
   </p>
 
   <div class="panel">
     <div class="device">
-      <div class="dot" id="devDot"></div>
+      <div class="dot js-dev-dot"></div>
       <div class="txt">
-        <div class="state" id="devState">Ricerca dispositivo…</div>
-        <div class="meta" id="devMeta">-</div>
+        <div class="state js-dev-state">Ricerca dispositivo…</div>
+        <div class="meta js-dev-meta">-</div>
       </div>
     </div>
 
+    <button class="fs-btn" id="fsOpen">⛶ Apri a schermo intero</button>
+
     <div class="dpad">
-      <button class="dir up"    data-dir="AVANTI"     title="Avanti">▲</button>
-      <button class="dir left"  data-dir="SINISTRA"   title="Sinistra">◀</button>
-      <button class="dir right" data-dir="DESTRA"     title="Destra">▶</button>
-      <button class="dir down"  data-dir="INDIETRO"   title="Indietro">▼</button>
+      <button class="dir up"    data-dir="AVANTI"   title="Avanti (W)">▲</button>
+      <button class="dir left"  data-dir="SINISTRA" title="Sinistra (A)">◀</button>
+      <button class="dir right" data-dir="DESTRA"   title="Destra (D)">▶</button>
+      <button class="dir down"  data-dir="INDIETRO" title="Indietro (S)">▼</button>
     </div>
 
     <div class="status">
       <div class="label">Stato attuale</div>
-      <div class="value" id="state">STOP</div>
-      <div class="pins" id="pins">left: LOW · right: LOW</div>
+      <div class="value js-state">STOP</div>
+      <div class="pins js-pins">left: LOW · right: LOW</div>
     </div>
 
-    <div class="hint">Tieni premuto un pulsante per muovere il rover · al rilascio si ferma da solo<br>Da smartphone: usa i pulsanti · da PC: usa le frecce della tastiera</div>
+    <div class="hint">
+      Tieni premuto per muovere · al rilascio si ferma da solo<br>
+      Tastiera: <kbd>W</kbd> avanti · <kbd>S</kbd> indietro · <kbd>A</kbd> sinistra · <kbd>D</kbd> destra
+      (o le frecce) · <kbd>Spazio</kbd> stop
+    </div>
+  </div>
+
+  <!-- ============ OVERLAY SCHERMO INTERO ============ -->
+  <div class="fs-overlay" id="fsOverlay">
+    <div class="fs-top">
+      <div class="device">
+        <div class="dot js-dev-dot"></div>
+        <div class="txt">
+          <div class="state js-dev-state">Ricerca dispositivo…</div>
+          <div class="meta js-dev-meta">-</div>
+        </div>
+      </div>
+      <div class="status">
+        <div class="label">Stato</div>
+        <div class="value js-state">STOP</div>
+        <div class="pins js-pins">left: LOW · right: LOW</div>
+      </div>
+    </div>
+
+    <div class="dpad">
+      <button class="dir up"    data-dir="AVANTI"   title="Avanti (W)">▲</button>
+      <button class="dir left"  data-dir="SINISTRA" title="Sinistra (A)">◀</button>
+      <button class="dir right" data-dir="DESTRA"   title="Destra (D)">▶</button>
+      <button class="dir down"  data-dir="INDIETRO" title="Indietro (S)">▼</button>
+    </div>
+
+    <div class="fs-bottom">
+      <div class="hint">
+        <kbd>W</kbd> avanti · <kbd>S</kbd> indietro · <kbd>A</kbd> sinistra · <kbd>D</kbd> destra · <kbd>Esc</kbd> esci
+      </div>
+      <button class="fs-btn ghost" id="fsClose">✕ Chiudi</button>
+    </div>
   </div>
 
   <script>
@@ -185,9 +315,10 @@
       STOP:     { left: 'LOW',  right: 'LOW'  },
     };
 
-    const stateEl = document.getElementById('state');
-    const pinsEl  = document.getElementById('pins');
-    const buttons = document.querySelectorAll('.dir');
+    // Elementi di stato (sono 2: pagina + overlay → si aggiornano tutti)
+    const stateEls  = document.querySelectorAll('.js-state');
+    const pinsEls   = document.querySelectorAll('.js-pins');
+    const buttons   = document.querySelectorAll('.dir');
 
     // Invia il comando al sito → database → ESP32
     async function sendCommand(dir) {
@@ -210,12 +341,12 @@
       location.href = '/login.html';
     });
 
-    // Comando attivo SOLO mentre il pulsante è premuto
+    // Comando attivo SOLO mentre il pulsante/tasto è premuto
     function press(dir) {
       const pins = PIN_MAP[dir];
       if (!pins) return;
-      stateEl.textContent = dir;
-      pinsEl.textContent  = `left: ${pins.left} · right: ${pins.right}`;
+      stateEls.forEach(el => el.textContent = dir);
+      pinsEls.forEach(el => el.textContent = `left: ${pins.left} · right: ${pins.right}`);
       buttons.forEach(b => b.classList.toggle('active', b.dataset.dir === dir));
       sendCommand(dir);
     }
@@ -223,17 +354,17 @@
     // Al rilascio → sempre STOP
     function release() {
       const pins = PIN_MAP.STOP;
-      stateEl.textContent = 'STOP';
-      pinsEl.textContent  = `left: ${pins.left} · right: ${pins.right}`;
+      stateEls.forEach(el => el.textContent = 'STOP');
+      pinsEls.forEach(el => el.textContent = `left: ${pins.left} · right: ${pins.right}`);
       buttons.forEach(b => b.classList.remove('active'));
       sendCommand('STOP');
     }
 
-    // --- Mouse ---
+    // --- Mouse (tutte le croci: pagina + overlay) ---
     buttons.forEach(b => {
       b.addEventListener('mousedown', (e) => { e.preventDefault(); press(b.dataset.dir); });
       b.addEventListener('mouseup', release);
-      b.addEventListener('mouseleave', release); // se esco col mouse premuto → stop
+      b.addEventListener('mouseleave', release);
     });
 
     // --- Tocco (smartphone) ---
@@ -243,39 +374,113 @@
       b.addEventListener('touchcancel', release);
     });
 
-    // --- Tastiera ---
+    // --- Tastiera: WASD + frecce ---
     const KEY_MAP = {
-      ArrowUp: 'AVANTI', ArrowDown: 'INDIETRO',
-      ArrowLeft: 'SINISTRA', ArrowRight: 'DESTRA',
-      ' ': 'STOP', Escape: 'STOP',
+      w: 'AVANTI',   arrowup: 'AVANTI',
+      s: 'INDIETRO', arrowdown: 'INDIETRO',
+      a: 'SINISTRA', arrowleft: 'SINISTRA',
+      d: 'DESTRA',   arrowright: 'DESTRA',
     };
-    let keyActive = false;
+    const heldKeys = new Set();
+
     document.addEventListener('keydown', (e) => {
-      const dir = KEY_MAP[e.key];
-      if (dir && !keyActive && dir !== 'STOP') {
+      // ignora ripetizioni automatiche (tasto tenuto premuto)
+      if (e.repeat) return;
+      const k = e.key.toLowerCase();
+
+      if (KEY_MAP[k]) {
         e.preventDefault();
-        keyActive = true;
-        press(dir);
-      } else if ((e.key === ' ' || e.key === 'Escape')) {
+        heldKeys.add(k);
+        press(KEY_MAP[k]);
+      } else if (k === ' ' || k === 'escape') {
         e.preventDefault();
+        heldKeys.clear();
         release();
       }
     });
+
     document.addEventListener('keyup', (e) => {
-      if (KEY_MAP[e.key] && KEY_MAP[e.key] !== 'STOP') {
-        keyActive = false;
-        release();
-      }
+      const k = e.key.toLowerCase();
+      if (!KEY_MAP[k]) return;
+      heldKeys.delete(k);
+      // se resta premuto un altro tasto → quella direzione, altrimenti STOP
+      const remaining = [...heldKeys].pop();
+      remaining ? press(KEY_MAP[remaining]) : release();
     });
 
     // Sicurezza: se la finestra perde il focus → stop
-    window.addEventListener('blur', release);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+    window.addEventListener('blur', () => { heldKeys.clear(); release(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { heldKeys.clear(); release(); }
+    });
 
-    // ---- Stato dispositivo (ESP32) ----
-    const devDot = document.getElementById('devDot');
-    const devState = document.getElementById('devState');
-    const devMeta = document.getElementById('devMeta');
+    // =====================================================
+    //  SCHERMO INTERO
+    // =====================================================
+    const overlay = document.getElementById('fsOverlay');
+    const btnOpen = document.getElementById('fsOpen');
+    const btnClose = document.getElementById('fsClose');
+
+    function isFullscreen() {
+      return !!document.fullscreenElement || !!document.webkitFullscreenElement;
+    }
+
+    function showOverlay() {
+      overlay.classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
+    function hideOverlay() {
+      overlay.classList.remove('open');
+      document.body.style.overflow = '';
+      heldKeys.clear();
+      release();
+    }
+
+    async function openFullscreen() {
+      showOverlay();
+      try {
+        const el = overlay;
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) await req.call(el);
+      } catch (err) {
+        // Safari/iOS potrebbe rifiutare → resta comunque l'overlay a tutto schermo
+        console.log('Fullscreen non supportato, uso overlay:', err.message);
+      }
+    }
+
+    async function closeFullscreen() {
+      try {
+        if (isFullscreen()) {
+          const exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) await exit.call(document);
+        }
+      } catch (e) { /* ignora */ }
+      hideOverlay();
+    }
+
+    btnOpen.addEventListener('click', openFullscreen);
+    btnClose.addEventListener('click', closeFullscreen);
+
+    // Se l'utente esce con ESC (tasto di browser) → chiudi anche l'overlay
+    document.addEventListener('fullscreenchange', () => {
+      if (!isFullscreen()) hideOverlay();
+    });
+    document.addEventListener('webkitfullscreenchange', () => {
+      if (!isFullscreen()) hideOverlay();
+    });
+
+    // =====================================================
+    //  Stato dispositivo (ESP32)
+    // =====================================================
+    const devDots   = document.querySelectorAll('.js-dev-dot');
+    const devStates = document.querySelectorAll('.js-dev-state');
+    const devMetas  = document.querySelectorAll('.js-dev-meta');
+
+    function setDevice(online, state, meta) {
+      devDots.forEach(el => el.className = 'dot js-dev-dot ' + (online ? 'on' : 'off'));
+      devStates.forEach(el => { el.className = 'state js-dev-state ' + (online ? 'on' : 'off'); el.textContent = state; });
+      devMetas.forEach(el => el.textContent = meta);
+    }
 
     async function checkDevices() {
       try {
@@ -284,29 +489,20 @@
         const devices = await res.json();
 
         if (devices.length === 0) {
-          devDot.className = 'dot off';
-          devState.className = 'state off';
-          devState.textContent = 'Nessun dispositivo registrato';
-          devMeta.textContent = 'L\'ESP32 non si è mai connesso';
+          setDevice(false, 'Nessun dispositivo registrato', "L'ESP32 non si è mai connesso");
           return;
         }
 
-        // Prende il dispositivo visto per ultimo (più probabile sia quello attivo)
         const d = devices[0];
         if (d.online) {
-          devDot.className = 'dot on';
-          devState.className = 'state on';
-          devState.textContent = `${d.name} connesso`;
-          devMeta.textContent = `IP: ${d.ip || 'n/d'} · ultimo contatto: ${new Date(d.last_seen).toLocaleTimeString('it-IT')}`;
+          setDevice(true, `${d.name} connesso`,
+            `IP: ${d.ip || 'n/d'} · ultimo contatto: ${new Date(d.last_seen).toLocaleTimeString('it-IT')}`);
         } else {
-          devDot.className = 'dot off';
-          devState.className = 'state off';
-          devState.textContent = `${d.name} disconnesso`;
-          devMeta.textContent = `Ultimo contatto: ${new Date(d.last_seen).toLocaleString('it-IT')}`;
+          setDevice(false, `${d.name} disconnesso`,
+            `Ultimo contatto: ${new Date(d.last_seen).toLocaleString('it-IT')}`);
         }
       } catch (e) {
-        devState.className = 'state off';
-        devState.textContent = 'Errore verifica stato';
+        setDevice(false, 'Errore verifica stato', '');
       }
     }
     checkDevices();
