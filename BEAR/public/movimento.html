@@ -151,20 +151,6 @@
 
     .hint { font-size: 0.8rem; color: var(--muted); text-align: center; }
     .gp { display: inline-block; margin-top: 0.35rem; font-weight: 600; color: var(--muted); }
-    .gp.on  { color: #27ae60; }
-    .gp.off { color: #e74c3c; }
-    .gpdbg {
-      display: inline-block;
-      font-family: ui-monospace, monospace;
-      font-size: 0.72rem;
-      color: var(--muted);
-      background: var(--bg);
-      border: 1px dashed var(--border);
-      border-radius: 6px;
-      padding: 0.15rem 0.5rem;
-      margin-top: 0.3rem;
-      word-break: break-all;
-    }
     kbd {
       background: var(--bg);
       border: 1px solid var(--border);
@@ -284,9 +270,7 @@
     <div class="hint">
       Tieni premuto per muovere · al rilascio si ferma da solo<br>
       Tastiera: <kbd>W</kbd> avanti · <kbd>S</kbd> indietro · <kbd>A</kbd> sinistra · <kbd>D</kbd> destra
-      (o le frecce) · <kbd>Spazio</kbd> stop<br>
-      <span class="gp" id="gpStatus">🎮 Controller: in attesa…</span>
-      <br><span class="gpdbg" id="gpDebug"></span>
+      (o le frecce) · <kbd>Spazio</kbd> stop
     </div>
   </div>
 
@@ -317,8 +301,6 @@
     <div class="fs-bottom">
       <div class="hint">
         <kbd>W</kbd> avanti · <kbd>S</kbd> indietro · <kbd>A</kbd> sinistra · <kbd>D</kbd> destra · <kbd>Esc</kbd> esci
-        <br><span class="gp" id="gpStatusFs">🎮 Controller: in attesa…</span>
-        <br><span class="gpdbg" id="gpDebugFs"></span>
       </div>
       <button class="fs-btn ghost" id="fsClose">✕ Chiudi</button>
     </div>
@@ -436,111 +418,6 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { heldKeys.clear(); release(); }
     });
-
-    // =====================================================
-    //  CONTROLLER (Gamepad API) — joy sinistro (con fallback)
-    // =====================================================
-    const DEADZONE = 0.25;          // zona morta: evita deriva del joystick
-    let gamepadIndex = null;        // indice del controller collegato
-    let gpDir = 'STOP';             // direzione attuale data dal joy
-
-    const gpStatusEls = [document.getElementById('gpStatus'), document.getElementById('gpStatusFs')];
-    const gpDebugEls  = [document.getElementById('gpDebug'), document.getElementById('gpDebugFs')];
-
-    function setGpStatus(text, cls) {
-      gpStatusEls.forEach(el => {
-        if (!el) return;
-        el.textContent = text;
-        el.className = 'gp ' + (cls || '');
-      });
-    }
-    function setGpDebug(text) {
-      gpDebugEls.forEach(el => { if (el) el.textContent = text; });
-    }
-
-    // Il browser segnala il controller quando lo si "risveglia"
-    // (premere un tasto qualsiasi del pad basta a farlo comparire)
-    window.addEventListener('gamepadconnected', (e) => {
-      gamepadIndex = e.gamepad.index;
-      setGpStatus(`🎮 Controller connesso: ${e.gamepad.id.slice(0, 40)}`, 'on');
-      console.log('Gamepad connesso:', e.gamepad);
-    });
-
-    window.addEventListener('gamepaddisconnected', (e) => {
-      if (e.gamepad.index === gamepadIndex) {
-        gamepadIndex = null;
-        setGpStatus('🎮 Controller scollegato', 'off');
-        if (gpDir !== 'STOP') { gpDir = 'STOP'; release(); }
-      }
-    });
-
-    function inDeadzone(v) { return Math.abs(v) < DEADZONE; }
-
-    // Cerca il controller anche senza evento (a volte il browser non lo segnala)
-    function discoverGamepad() {
-      if (gamepadIndex !== null) return;
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      for (const gp of pads) {
-        if (gp) {
-          gamepadIndex = gp.index;
-          setGpStatus(`🎮 Controller connesso: ${gp.id.slice(0, 40)}`, 'on');
-          break;
-        }
-      }
-    }
-
-    function readGamepad() {
-      discoverGamepad();
-      if (gamepadIndex === null) {
-        setGpDebug('');
-        return;
-      }
-      const gp = (navigator.getGamepads ? navigator.getGamepads() : [])[gamepadIndex];
-      if (!gp) return;
-
-      // --- Legge TUTTI gli assi e sceglie il joystick più inclinato ---
-      // funziona con joy sinistro, destro, e mappature diverse
-      let bestAxis = -1, bestVal = 0;
-      for (let i = 0; i < gp.axes.length; i++) {
-        const v = gp.axes[i];
-        if (Math.abs(v) > Math.abs(bestVal)) { bestVal = v; bestAxis = i; }
-      }
-
-      let dir = 'STOP';
-      if (bestAxis !== -1 && !inDeadzone(bestVal)) {
-        const isHorizontal = (bestAxis % 2 === 0);   // assi pari = X, dispari = Y
-        if (isHorizontal) {
-          dir = bestVal < 0 ? 'SINISTRA' : 'DESTRA';
-        } else {
-          dir = bestVal < 0 ? 'AVANTI' : 'INDIETRO';
-        }
-      }
-
-      // --- Pulsanti opzionali: A(0) o B(1) = stop di emergenza ---
-      if (gp.buttons[0]?.pressed || gp.buttons[1]?.pressed) dir = 'STOP';
-
-      // Debug a schermo: mostra i valori grezzi per capire il mappaggio
-      const axesStr = [...gp.axes].map((v, i) => `${i}:${v.toFixed(2)}`).join('  ');
-      const btnPressed = [...gp.buttons].map((b, i) => b.pressed ? i : null).filter(x => x !== null);
-      setGpDebug(`assi → ${axesStr} | pulsanti premuti: [${btnPressed.join(',') || 'nessuno'}]`);
-
-      // Manda il comando SOLO se la direzione è cambiata
-      if (dir !== gpDir) {
-        gpDir = dir;
-        if (dir === 'STOP') release();
-        else press(dir);
-      }
-    }
-
-    // Il Gamepad API va "interrogato" ad ogni frame
-    function gamepadLoop() {
-      readGamepad();
-      requestAnimationFrame(gamepadLoop);
-    }
-    requestAnimationFrame(gamepadLoop);
-
-    // Stato iniziale
-    setGpStatus('🎮 Controller: premi un tasto del pad per attivarlo', '');
 
     // =====================================================
     //  SCHERMO INTERO
