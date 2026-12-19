@@ -150,6 +150,9 @@
     .device .meta { font-size: 0.8rem; color: var(--muted); }
 
     .hint { font-size: 0.8rem; color: var(--muted); text-align: center; }
+    .gp { display: inline-block; margin-top: 0.35rem; font-weight: 600; color: var(--muted); }
+    .gp.on  { color: #27ae60; }
+    .gp.off { color: #e74c3c; }
     kbd {
       background: var(--bg);
       border: 1px solid var(--border);
@@ -269,7 +272,8 @@
     <div class="hint">
       Tieni premuto per muovere · al rilascio si ferma da solo<br>
       Tastiera: <kbd>W</kbd> avanti · <kbd>S</kbd> indietro · <kbd>A</kbd> sinistra · <kbd>D</kbd> destra
-      (o le frecce) · <kbd>Spazio</kbd> stop
+      (o le frecce) · <kbd>Spazio</kbd> stop<br>
+      <span class="gp" id="gpStatus">🎮 Controller: in attesa…</span>
     </div>
   </div>
 
@@ -300,6 +304,7 @@
     <div class="fs-bottom">
       <div class="hint">
         <kbd>W</kbd> avanti · <kbd>S</kbd> indietro · <kbd>A</kbd> sinistra · <kbd>D</kbd> destra · <kbd>Esc</kbd> esci
+        <br><span class="gp" id="gpStatusFs">🎮 Controller: in attesa…</span>
       </div>
       <button class="fs-btn ghost" id="fsClose">✕ Chiudi</button>
     </div>
@@ -321,7 +326,11 @@
     const buttons   = document.querySelectorAll('.dir');
 
     // Invia il comando al sito → database → ESP32
+    // (con throttle: manda solo quando la direzione CAMBIA, non a ogni frame)
+    let lastSentDir = null;
     async function sendCommand(dir) {
+      if (dir === lastSentDir) return;
+      lastSentDir = dir;
       try {
         const res = await fetch('/api/motors', {
           method: 'POST',
@@ -413,6 +422,98 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { heldKeys.clear(); release(); }
     });
+
+    // =====================================================
+    //  CONTROLLER (Gamepad API) — joy destro
+    // =====================================================
+    const DEADZONE = 0.25;          // zona morta: evita deriva del joystick
+    let gamepadIndex = null;        // indice del controller collegato
+    let gpDir = 'STOP';             // direzione attuale data dal joy
+    let gpButtonsHeld = false;
+
+    const gpStatusEls = [document.getElementById('gpStatus'), document.getElementById('gpStatusFs')];
+
+    function setGpStatus(text, cls) {
+      gpStatusEls.forEach(el => {
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'gp ' + (cls || '');
+      });
+    }
+
+    // Il browser segnala il controller quando lo si "risveglia"
+    // (premere un tasto qualsiasi del pad basta a farlo comparire)
+    window.addEventListener('gamepadconnected', (e) => {
+      gamepadIndex = e.gamepad.index;
+      setGpStatus(`🎮 Controller connesso: ${e.gamepad.id.slice(0, 40)}…`, 'on');
+      console.log('Gamepad connesso:', e.gamepad.id);
+    });
+
+    window.addEventListener('gamepaddisconnected', (e) => {
+      if (e.gamepad.index === gamepadIndex) {
+        gamepadIndex = null;
+        setGpStatus('🎮 Controller scollegato', 'off');
+        if (gpDir !== 'STOP') { gpDir = 'STOP'; release(); }
+      }
+    });
+
+    // Controlla se un asse è dentro la zona morta
+    function inDeadzone(v) { return Math.abs(v) < DEADZONE; }
+
+    function readGamepad() {
+      if (gamepadIndex === null) return;
+      const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const gp = gamepads[gamepadIndex];
+      if (!gp) return;
+
+      // --- JOYSTICK DESTRO: axes[2] = sinistra/destra, axes[3] = avanti/indietro ---
+      const rx = gp.axes[2] ?? 0;
+      const ry = gp.axes[3] ?? 0;
+
+      let dir = 'STOP';
+
+      if (!inDeadzone(ry) || !inDeadzone(rx)) {
+        // Dominanza: se lo spostamento verticale è maggiore → avanti/indietro
+        if (Math.abs(ry) > Math.abs(rx)) {
+          dir = ry < 0 ? 'AVANTI' : 'INDIETRO';     // su = avanti, giù = indietro
+        } else {
+          dir = rx < 0 ? 'SINISTRA' : 'DESTRA';     // sinistra/destra
+        }
+      }
+
+      // --- Fallback: se il pad non ha joy destro (2 assi) usa il sinistro ---
+      if ((gp.axes.length < 4) && dir === 'STOP') {
+        const lx = gp.axes[0] ?? 0;
+        const ly = gp.axes[1] ?? 0;
+        if (!inDeadzone(ly) || !inDeadzone(lx)) {
+          if (Math.abs(ly) > Math.abs(lx)) dir = ly < 0 ? 'AVANTI' : 'INDIETRO';
+          else dir = lx < 0 ? 'SINISTRA' : 'DESTRA';
+        }
+      }
+
+      // --- Pulsanti opzionali: A(0) = stop, B(1) = stop ---
+      const btnA = gp.buttons[0]?.pressed;
+      const btnB = gp.buttons[1]?.pressed;
+      if (btnA || btnB) dir = 'STOP';
+
+      // Manda il comando SOLO se la direzione è cambiata
+      if (dir !== gpDir) {
+        gpDir = dir;
+        if (dir === 'STOP') release();
+        else press(dir);
+      }
+    }
+
+    // Polling continuo (il Gamepad API è "push" solo per il collegamento,
+    // per gli stato dei joystick va interrogato ad ogni frame)
+    function gamepadLoop() {
+      readGamepad();
+      requestAnimationFrame(gamepadLoop);
+    }
+    requestAnimationFrame(gamepadLoop);
+
+    // Stato iniziale
+    setGpStatus('🎮 Controller: premi un tasto del pad per attivarlo', '');
 
     // =====================================================
     //  SCHERMO INTERO
