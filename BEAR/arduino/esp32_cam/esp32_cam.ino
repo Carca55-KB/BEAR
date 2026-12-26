@@ -92,47 +92,34 @@ bool initCamera() {
   config.pin_reset    = RESET_GPIO_NUM;
   config.xclk_freq_hz = 20000000;
   config.pixel_format = PIXFORMAT_JPEG;
-  config.fb_location  = CAMERA_FB_IN_PSRAM;
+  config.jpeg_quality = 12;
+  config.fb_count     = 1;
+  config.jpeg_buffer_size = 0;
   config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
+  config.fb_location  = CAMERA_FB_IN_PSRAM;
+  config.frame_size   = FRAMESIZE_UXGA;   // buffer grande iniziale (serve con PSRAM)
 
-  // 1° tentativo: impostazioni "sicure" (funzionano con PSRAM reale)
+  // Se c'è la PSRAM: JPEG ad alta qualità con 2 buffer
   if (psramFound()) {
-    config.frame_size   = FRAMESIZE_QVGA;   // 320x240
-    config.jpeg_quality = 12;
+    config.jpeg_quality = 10;
     config.fb_count     = 2;
+    config.grab_mode    = CAMERA_GRAB_LATEST;
   } else {
-    config.frame_size   = FRAMESIZE_QQVGA;  // 160x120
-    config.jpeg_quality = 15;
-    config.fb_count     = 1;
+    config.frame_size   = FRAMESIZE_SVGA;
     config.fb_location  = CAMERA_FB_IN_DRAM;
   }
 
   esp_err_t err = esp_camera_init(&config);
   if (err != ESP_OK) {
-    Serial.printf("1° tentativo fallito (0x%x) → riprovo minimale\n", err);
-
-    // 2° tentativo: il più leggero possibile
-    esp_camera_deinit();
-    config.frame_size   = FRAMESIZE_QQVGA;
-    config.jpeg_quality = 20;
-    config.fb_count     = 1;
-    config.fb_location  = CAMERA_FB_IN_DRAM;
-    config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
-    err = esp_camera_init(&config);
-  }
-
-  if (err != ESP_OK) {
-    Serial.printf("Errore init fotocamera: 0x%x\n", err);
-    Serial.println("→ Controlla: alimentazione 5V stabile, cavo USB corto,");
-    Serial.println("  cavo piatto della camera ben inserito (faccia verso il chip).");
+    Serial.printf("Camera init failed with error 0x%x\n", err);
     return false;
   }
 
   // Regolazioni base
   sensor_t *s = esp_camera_sensor_get();
   if (s) {
-    s->set_framesize(s, FRAMESIZE_QVGA);
-    s->set_brightness(s, 0);    // -2 .. 2
+    s->set_framesize(s, FRAMESIZE_QVGA);   // riduci dopo l'init (come l'esempio ufficiale)
+    s->set_brightness(s, 0);
     s->set_contrast(s, 0);
   }
   Serial.println("Fotocamera inizializzata OK");
