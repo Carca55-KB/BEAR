@@ -219,7 +219,9 @@
     /* ---- Telecamera ---- */
     .cam {
       position: relative;
-      width: min(640px, 92vw);
+      /* Ingrandito: fino a 960px, ma mai più alto della finestra
+         (lasca spazio a barra superiore, torcia e comandi) */
+      width: min(960px, 96vw, calc((100vh - 260px) * 4 / 3));
       aspect-ratio: 4 / 3;
       background: #111;
       border: 2px solid var(--border);
