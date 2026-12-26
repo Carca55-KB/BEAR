@@ -216,6 +216,72 @@
       flex-wrap: wrap;
     }
 
+    /* ---- Telecamera ---- */
+    .cam {
+      position: relative;
+      width: min(640px, 92vw);
+      aspect-ratio: 4 / 3;
+      background: #111;
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.18);
+    }
+    .cam img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .cam .cam-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      color: #9aa0a6;
+      font-size: 0.95rem;
+      text-align: center;
+      padding: 1rem;
+      background: #111;
+    }
+    .cam .cam-placeholder .big { font-size: 2.2rem; }
+    .cam-badge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0,0,0,0.65);
+      color: #fff;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .cam-badge .rec {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #e74c3c;
+      animation: blink 1.2s infinite;
+    }
+    .cam-badge.off .rec { background: #888; animation: none; }
+    @keyframes blink { 50% { opacity: 0.25; } }
+    .cam-fps {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(0,0,0,0.65);
+      color: #7ec8ff;
+      font-family: ui-monospace, monospace;
+      font-size: 0.7rem;
+      padding: 0.25rem 0.55rem;
+      border-radius: 6px;
+    }
+
     @media (max-width: 480px) {
       body { padding: 1.2rem 1rem; }
       .dpad { grid-template-columns: repeat(3, 78px); grid-template-rows: repeat(3, 78px); gap: 8px; }
@@ -288,6 +354,16 @@
         <div class="value js-state">STOP</div>
         <div class="pins js-pins">left: LOW · right: LOW</div>
       </div>
+    </div>
+
+    <div class="cam" id="camBox">
+      <img id="camFeed" alt="video rover" />
+      <div class="cam-placeholder" id="camPlaceholder">
+        <span class="big">📷</span>
+        <span id="camMsg">In attesa della telecamera…</span>
+      </div>
+      <div class="cam-badge off" id="camBadge"><span class="rec"></span><span id="camBadgeTxt">OFFLINE</span></div>
+      <div class="cam-fps" id="camFps"></div>
     </div>
 
     <div class="dpad">
@@ -419,6 +495,74 @@
     });
 
     // =====================================================
+    //  TELECAMERA (feed nell'overlay)
+    // =====================================================
+    const camImg = document.getElementById('camFeed');
+    const camPlaceholder = document.getElementById('camPlaceholder');
+    const camMsg = document.getElementById('camMsg');
+    const camBadge = document.getElementById('camBadge');
+    const camBadgeTxt = document.getElementById('camBadgeTxt');
+    const camFps = document.getElementById('camFps');
+
+    let camTimer = null;
+    let camLastOk = 0;
+    let camFrames = 0;
+    let camFpsWindow = Date.now();
+
+    function setCamBadge(online, text) {
+      camBadge.className = 'cam-badge' + (online ? '' : ' off');
+      camBadgeTxt.textContent = text;
+    }
+
+    async function pollCamera() {
+      try {
+        const res = await fetch('/api/camera', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+
+        const blob = await res.blob();
+        if (!blob.size) throw new Error('frame vuoto');
+
+        const url = URL.createObjectURL(blob);
+        camImg.onload = () => { URL.revokeObjectURL(url); };
+        camImg.src = url;
+
+        camPlaceholder.style.display = 'none';
+        camLastOk = Date.now();
+        camFrames++;
+        setCamBadge(true, 'LIVE');
+
+        // FPS (aggiornati ogni secondo)
+        const now = Date.now();
+        if (now - camFpsWindow >= 1000) {
+          const fps = Math.round(camFrames * 1000 / (now - camFpsWindow));
+          camFps.textContent = fps + ' fps';
+          camFrames = 0;
+          camFpsWindow = now;
+        }
+      } catch (err) {
+        // Nessun frame: se vecchio, mostra placeholder
+        if (Date.now() - camLastOk > 5000) {
+          setCamBadge(false, 'OFFLINE');
+          camFps.textContent = '';
+          if (camLastOk === 0) {
+            camPlaceholder.style.display = 'flex';
+            camMsg.textContent = 'Nessun frame: accendi l\'ESP32-CAM';
+          }
+        }
+      }
+    }
+
+    function startCamera() {
+      if (camTimer) return;
+      pollCamera();
+      camTimer = setInterval(pollCamera, 500);   // ~2 fps di richieste
+    }
+    function stopCamera() {
+      clearInterval(camTimer);
+      camTimer = null;
+    }
+
+    // =====================================================
     //  SCHERMO INTERO
     // =====================================================
     const overlay = document.getElementById('fsOverlay');
@@ -432,12 +576,14 @@
     function showOverlay() {
       overlay.classList.add('open');
       document.body.style.overflow = 'hidden';
+      startCamera();
     }
     function hideOverlay() {
       overlay.classList.remove('open');
       document.body.style.overflow = '';
       heldKeys.clear();
       release();
+      stopCamera();
     }
 
     async function openFullscreen() {
