@@ -35,11 +35,20 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 2.5rem 1.5rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      /* Due colonne su PC: VIDEO (sinistra) | COMANDI (destra) */
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      gap: clamp(1.2rem, 3vw, 2rem);
+      align-items: start;
+    }
+    .panel-cam { min-width: 0; }
+    .panel-ctrl {
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 1.5rem;
+      width: 100%;
     }
 
     /* ---- Bottoni schermo intero ---- */
@@ -172,12 +181,23 @@
       display: none;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
+      justify-content: flex-start;   /* centraggio via margin:auto: se il
+                                        contenuto scorrice la cima resta
+                                        raggiungibile (niente tagli) */
       gap: 2rem;
       padding: 1.5rem;
       overflow: auto;
     }
     .fs-overlay.open { display: flex; }
+
+    /* Centratura "sicura" nel mezzo dello schermo */
+    .fs-overlay .cam,
+    .fs-overlay .cam-host,
+    .fs-overlay .torch,
+    .fs-overlay .dpad,
+    .fs-overlay .fs-side {
+      margin: auto;
+    }
 
     .fs-top {
       position: absolute;
@@ -219,16 +239,20 @@
     /* ---- Telecamera ---- */
     .cam {
       position: relative;
-      /* Versione "impilata" (schermi stretti): il limite è l'altezza,
-         perché sotto il video ci sono torcia e croce */
-      width: min(96vw, calc((100vh - 540px) * 4 / 3));
-      min-width: 240px;
+      /* Nella pagina normale riempie la sua colonna */
+      width: 100%;
       aspect-ratio: 4 / 3;
       background: #111;
       border: 2px solid var(--border);
       border-radius: 14px;
       overflow: hidden;
       box-shadow: 0 10px 30px rgba(0,0,0,0.18);
+    }
+    /* In overlay su schermi stretti: il limite è l'altezza,
+       perché sotto il video ci sono torcia e croce */
+    .fs-overlay .cam {
+      width: min(96vw, 720px, calc((100vh - 480px) * 4 / 3));
+      min-width: 160px;
     }
 
     /* Colonna comandi: su schermi stretti i figli restano nel flusso
@@ -348,14 +372,60 @@
       text-align: right;
     }
 
+    /* ---- Schermi stretti (tablet/telefono): una colonna sola ---- */
+    @media (max-width: 900px) {
+      .panel { grid-template-columns: 1fr; }
+
+      /* Overlay compatto: barre fisse in alto/basso (non consumano
+         altezza), croce più piccola → video + comandi ENTRANO TUTTI
+         senza scorrere */
+      .fs-overlay {
+        padding-top: 4.8rem;
+        padding-bottom: 3.6rem;
+        gap: clamp(0.6rem, 2vh, 1.3rem);
+      }
+      .fs-overlay .dpad {
+        grid-template-columns: repeat(3, clamp(64px, 12vh, 110px));
+        grid-template-rows: repeat(3, clamp(64px, 12vh, 110px));
+        gap: clamp(8px, 1.5vh, 14px);
+      }
+      .fs-overlay .dir { font-size: clamp(1.5rem, 5vh, 2.6rem); border-radius: 18px; }
+      .fs-top { padding: max(0.5rem, env(safe-area-inset-top)) 1rem 0.35rem; }
+      .fs-bottom { padding: 0.35rem 1rem max(0.8rem, env(safe-area-inset-bottom)); }
+      .fs-top .device { min-width: 0; padding: 0.45rem 0.8rem; }
+      .fs-top .device .meta { display: none; }     /* riga IP: la vedi nella pagina */
+      .fs-top .status { min-width: 0; padding: 0.35rem 0.7rem; }
+      .fs-top .status .value { font-size: 0.95rem; }
+      .fs-top .status .pins { display: none; }
+      .fs-bottom .hint { display: none; }           /* resta solo ✕ Chiudi */
+      .fs-bottom .fs-btn { padding: 0.45rem 1rem; font-size: 0.9rem; }
+      .torch { padding: 0.4rem 0.9rem; gap: 0.6rem; }
+      .torch input[type="range"] { width: min(180px, 38vw); }
+    }
+
+    /* ---- Finestre/telefoni molto bassi: compattazione extra ---- */
+    @media (max-height: 600px) {
+      .fs-overlay {
+        padding-top: 4.5rem;
+        padding-bottom: 3.4rem;
+        gap: 0.5rem;
+      }
+      .fs-overlay .dpad {
+        grid-template-columns: repeat(3, clamp(48px, 11vh, 90px));
+        grid-template-rows: repeat(3, clamp(48px, 11vh, 90px));
+        gap: 6px;
+      }
+      .fs-overlay .dir { font-size: clamp(1.3rem, 6vh, 2rem); }
+      .torch { padding: 0.3rem 0.8rem; }
+      .torch input[type="range"] { width: min(140px, 30vw); }
+    }
+
     @media (max-width: 480px) {
       body { padding: 1.2rem 1rem; }
       .dpad { grid-template-columns: repeat(3, 78px); grid-template-rows: repeat(3, 78px); gap: 8px; }
       .dir { font-size: 1.7rem; border-radius: 14px; }
-      .panel { padding: 1.8rem 1rem; }
+      .panel { padding: 1.2rem 1rem; }
       .status { max-width: 100%; }
-      .fs-top { position: static; justify-content: center; }
-      .fs-bottom { position: static; }
     }
 
     /* Smartphone: bottoni più grandi e niente zoom/scroll indesiderati */
@@ -375,33 +445,52 @@
   </p>
 
   <div class="panel">
-    <div class="device">
-      <div class="dot js-dev-dot"></div>
-      <div class="txt">
-        <div class="state js-dev-state">Ricerca dispositivo…</div>
-        <div class="meta js-dev-meta">-</div>
+    <!-- ===== COLONNA SINISTRA: VIDEO LIVE ===== -->
+    <div class="panel-cam" id="camHostMain">
+      <div class="cam" id="camBox">
+        <img id="camFeed" alt="video rover" />
+        <div class="cam-placeholder" id="camPlaceholder">
+          <span class="big">📷</span>
+          <span id="camMsg">In attesa della telecamera…</span>
+        </div>
+        <div class="cam-badge off" id="camBadge"><span class="rec"></span><span id="camBadgeTxt">OFFLINE</span></div>
+        <div class="cam-fps" id="camFps"></div>
+      </div>
+      <div class="hint" style="margin-top: 0.8rem">
+        Feed live dall'ESP32-CAM — lo trovi anche nell'overlay a schermo intero
       </div>
     </div>
 
-    <button class="fs-btn" id="fsOpen">⛶ Apri a schermo intero</button>
+    <!-- ===== COLONNA DESTRA: COMANDI ===== -->
+    <div class="panel-ctrl">
+      <div class="device">
+        <div class="dot js-dev-dot"></div>
+        <div class="txt">
+          <div class="state js-dev-state">Ricerca dispositivo…</div>
+          <div class="meta js-dev-meta">-</div>
+        </div>
+      </div>
 
-    <div class="dpad">
-      <button class="dir up"    data-dir="AVANTI"   title="Avanti (W)">▲</button>
-      <button class="dir left"  data-dir="SINISTRA" title="Sinistra (A)">◀</button>
-      <button class="dir right" data-dir="DESTRA"   title="Destra (D)">▶</button>
-      <button class="dir down"  data-dir="INDIETRO" title="Indietro (S)">▼</button>
-    </div>
+      <button class="fs-btn" id="fsOpen">⛶ Apri a schermo intero</button>
 
-    <div class="status">
-      <div class="label">Stato attuale</div>
-      <div class="value js-state">STOP</div>
-      <div class="pins js-pins">left: LOW · right: LOW</div>
-    </div>
+      <div class="dpad">
+        <button class="dir up"    data-dir="AVANTI"   title="Avanti (W)">▲</button>
+        <button class="dir left"  data-dir="SINISTRA" title="Sinistra (A)">◀</button>
+        <button class="dir right" data-dir="DESTRA"   title="Destra (D)">▶</button>
+        <button class="dir down"  data-dir="INDIETRO" title="Indietro (S)">▼</button>
+      </div>
 
-    <div class="hint">
-      Tieni premuto per muovere · al rilascio si ferma da solo<br>
-      Tastiera: <kbd>W</kbd> avanti · <kbd>S</kbd> indietro · <kbd>A</kbd> sinistra · <kbd>D</kbd> destra
-      (o le frecce) · <kbd>Spazio</kbd> stop
+      <div class="status">
+        <div class="label">Stato attuale</div>
+        <div class="value js-state">STOP</div>
+        <div class="pins js-pins">left: LOW · right: LOW</div>
+      </div>
+
+      <div class="hint">
+        Tieni premuto per muovere · al rilascio si ferma da solo<br>
+        Tastiera: <kbd>W</kbd> avanti · <kbd>S</kbd> indietro · <kbd>A</kbd> sinistra · <kbd>D</kbd> destra
+        (o le frecce) · <kbd>Spazio</kbd> stop
+      </div>
     </div>
   </div>
 
@@ -422,15 +511,8 @@
       </div>
     </div>
 
-    <div class="cam" id="camBox">
-      <img id="camFeed" alt="video rover" />
-      <div class="cam-placeholder" id="camPlaceholder">
-        <span class="big">📷</span>
-        <span id="camMsg">In attesa della telecamera…</span>
-      </div>
-      <div class="cam-badge off" id="camBadge"><span class="rec"></span><span id="camBadgeTxt">OFFLINE</span></div>
-      <div class="cam-fps" id="camFps"></div>
-    </div>
+    <!-- Il video viene spostato qui dall'HTML quando apri l'overlay -->
+    <div class="cam-host" id="camHostFs"></div>
 
     <!-- Comandi accanto al video (torcia + croce) -->
     <div class="fs-side">
@@ -579,6 +661,19 @@
     const camBadge = document.getElementById('camBadge');
     const camBadgeTxt = document.getElementById('camBadgeTxt');
     const camFps = document.getElementById('camFps');
+    const camBox = document.getElementById('camBox');
+    const camHostMain = document.getElementById('camHostMain');
+    const camHostFs   = document.getElementById('camHostFs');
+
+    // Il riquadro video vive nella pagina normale (colonna sinistra):
+    // aprendo l'overlay viene spostato là dentro — un solo elemento,
+    // un solo flusso, niente doppio consumo di banda
+    function placeCam(where) {
+      const host = (where === 'fs') ? camHostFs : camHostMain;
+      if (camBox.parentElement === host) return;
+      host.appendChild(camBox);
+      if (camStreamOn) { closeStream(); openStream(); }   // riapre nel nuovo contenitore
+    }
 
     let camTimer = null;
     let camLastOk = 0;
@@ -704,6 +799,7 @@
     function showOverlay() {
       overlay.classList.add('open');
       document.body.style.overflow = 'hidden';
+      placeCam('fs');          // il video passa dentro l'overlay
       startCamera();
     }
     function hideOverlay() {
@@ -711,7 +807,7 @@
       document.body.style.overflow = '';
       heldKeys.clear();
       release();
-      stopCamera();
+      placeCam('main');        // il video torna nella pagina e RESTA attivo
     }
 
     async function openFullscreen() {
@@ -785,6 +881,9 @@
     }
     checkDevices();
     setInterval(checkDevices, 5000);
+
+    // Il feed video è attivo anche nella pagina normale
+    startCamera();
   </script>
 
 </body>
