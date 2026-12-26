@@ -214,19 +214,37 @@ app.get('/api/devices', async (req, res) => {
 // ---- API Telecamera (ESP32-CAM) ----
 
 // La CAM invia qui i frame JPEG (raw binary)
-// POST /api/camera  body: bytes JPEG
+// POST /api/camera?name=ESP32-CAM&ip=x.x.x.x  body: bytes JPEG
+// La risposta contiene il livello torcia → un solo collegamento
+// TLS per tutto (frame + LED + presenza dispositivo)
 let lastFrame = null;                 // { data: Buffer, ts: number }
 const FRAME_MAX_AGE = 15000;          // frame considerato "vivo" per 15s
 let frameTimes = [];                  // timestamp recenti → calcolo FPS
+let camSyncAt = 0;                    // throttle aggiornamento devices
 
-app.post('/api/camera', express.raw({ type: 'image/jpeg', limit: '3mb' }), (req, res) => {
+app.post('/api/camera', express.raw({ type: 'image/jpeg', limit: '3mb' }), async (req, res) => {
   if (!req.body || !req.body.length) {
     return res.status(400).json({ error: 'frame vuoto' });
   }
   lastFrame = { data: req.body, ts: Date.now() };
   frameTimes.push(lastFrame.ts);
   if (frameTimes.length > 60) frameTimes.shift();
-  res.json({ ok: true, bytes: req.body.length });
+
+  // Presenza dispositivo "gratuita": viaggia con ogni frame
+  // (sostituisce l'heartbeat separato della CAM)
+  const dev = req.query.name;
+  if (dev && Date.now() - camSyncAt > 5000) {
+    camSyncAt = Date.now();
+    pool.query(
+      `INSERT INTO devices (name, ip, last_seen) VALUES ($1, $2, now())
+       ON CONFLICT (name) DO UPDATE SET ip = EXCLUDED.ip, last_seen = now()`,
+      [dev, req.query.ip || null]
+    ).catch(err => console.error('Sync device da frame:', err.message));
+  }
+
+  // Il livello torcia torna nella risposta: la CAM non deve fare
+  // richieste separate per controllare il LED
+  res.json({ ok: true, bytes: req.body.length, led: camLedLevel });
 });
 
 // Ultimo frame catturato (lo mostra il sito)
