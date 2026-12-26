@@ -28,6 +28,7 @@
 const char* WIFI_SSID = WIFI_SSID_DEF;
 const char* WIFI_PASS = WIFI_PASS_DEF;
 const char* CAM_URL   = "https://bear-me0e.onrender.com/api/camera";
+const char* LED_URL   = "https://bear-me0e.onrender.com/api/camera/led";
 const char* HB_URL    = "https://bear-me0e.onrender.com/api/devices/heartbeat";
 const char* DEVICE_NAME = "ESP32-CAM";
 
@@ -114,7 +115,7 @@ bool initCamera() {
   // Se c'è la PSRAM: JPEG con 2 buffer
   // jpeg_quality: 4 (nitido, pesante) .. 63 (compresso, leggero)
   if (psramFound()) {
-    config.jpeg_quality = 20;      // più compresso = meno bytes = più fps
+    config.jpeg_quality = 30;      // molto compresso = veloce, immagine "a scacchi"
     config.fb_count     = 2;
     config.grab_mode    = CAMERA_GRAB_LATEST;
   } else {
@@ -230,6 +231,59 @@ void sendHeartbeat() {
 }
 
 // --------------------------------------------------------
+//  TORCIA LED (GPIO4, PWM via LEDC)
+//  Fa polling di /api/camera/led: il sito imposta il livello
+// --------------------------------------------------------
+#define TORCIA_GPIO       4         // flash LED sulla AI-Thinker
+#define TORCIA_FREQ     5000        // PWM 5 kHz
+#define TORCIA_BITS        8        // duty 0-255
+#define TORCIA_POLL_MS   800        // controllo ogni 800ms
+
+WiFiClientSecure ledClient;
+HTTPClient ledHttp;
+bool ledHttpReady = false;
+unsigned long lastLedPoll = 0;
+int lastLedLevel = -1;
+
+bool ensureLedHttp() {
+  if (WiFi.status() != WL_CONNECTED) { ledHttpReady = false; return false; }
+  if (ledHttpReady) return true;
+  ledClient.setInsecure();
+  if (!ledHttp.begin(ledClient, LED_URL)) return false;
+  ledHttp.setTimeout(4000);
+  ledHttpReady = true;
+  return true;
+}
+
+void pollTorcia() {
+  if (millis() - lastLedPoll < TORCIA_POLL_MS) return;
+  lastLedPoll = millis();
+
+  if (!ensureLedHttp()) return;
+  int code = ledHttp.GET();
+  if (code != 200) {
+    ledHttp.end();
+    ledHttpReady = false;          // riapri al prossimo giro
+    return;
+  }
+  String body = ledHttp.getString();
+  // risposta: {"level":128}
+  int i = body.indexOf("level");
+  if (i < 0) return;
+  i = body.indexOf(':', i);
+  if (i < 0) return;
+  int lvl = body.substring(i + 1).toInt();
+  if (lvl < 0) lvl = 0;
+  if (lvl > 255) lvl = 255;
+
+  if (lvl != lastLedLevel) {
+    lastLedLevel = lvl;
+    ledcWrite(TORCIA_GPIO, lvl);
+    Serial.printf("Torcia: %d/255\n", lvl);
+  }
+}
+
+// --------------------------------------------------------
 //  SETUP
 // --------------------------------------------------------
 void setup() {
@@ -270,6 +324,14 @@ void setup() {
 
   sendHeartbeat();
   lastHb = millis();
+
+  // Torcia: PWM sul pin del flash LED
+  if (ledcAttach(TORCIA_GPIO, TORCIA_FREQ, TORCIA_BITS)) {
+    ledcWrite(TORCIA_GPIO, 0);      // spenta all'avvio
+    Serial.println("Torcia pronta (GPIO4).");
+  } else {
+    Serial.println("ATTENZIONE: PWM torcia non inizializzato.");
+  }
 }
 
 // --------------------------------------------------------
@@ -294,4 +356,7 @@ void loop() {
     lastHb = millis();
     sendHeartbeat();
   }
+
+  // Torcia: controlla se il sito ha cambiato intensità
+  pollTorcia();
 }
