@@ -282,6 +282,43 @@
       border-radius: 6px;
     }
 
+    /* ---- Torcia LED ---- */
+    .torch {
+      display: flex;
+      align-items: center;
+      gap: 0.9rem;
+      background: var(--card, #fff);
+      border: 2px solid var(--border);
+      border-radius: 999px;
+      padding: 0.5rem 1.2rem;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.10);
+    }
+    .torch button {
+      border: none;
+      background: transparent;
+      font-size: 1.3rem;
+      cursor: pointer;
+      padding: 0.1rem 0.3rem;
+      filter: grayscale(1);
+      transition: filter 0.15s, transform 0.1s;
+    }
+    .torch button.on {
+      filter: none;
+      transform: scale(1.15);
+    }
+    .torch input[type="range"] {
+      width: min(240px, 45vw);
+      accent-color: #f1c40f;
+      cursor: pointer;
+    }
+    .torch .lvl {
+      font-family: ui-monospace, monospace;
+      font-size: 0.78rem;
+      color: var(--text);
+      min-width: 3.2em;
+      text-align: right;
+    }
+
     @media (max-width: 480px) {
       body { padding: 1.2rem 1rem; }
       .dpad { grid-template-columns: repeat(3, 78px); grid-template-rows: repeat(3, 78px); gap: 8px; }
@@ -364,6 +401,13 @@
       </div>
       <div class="cam-badge off" id="camBadge"><span class="rec"></span><span id="camBadgeTxt">OFFLINE</span></div>
       <div class="cam-fps" id="camFps"></div>
+    </div>
+
+    <!-- Torcia LED della CAM -->
+    <div class="torch" id="torchBox">
+      <button id="torchBtn" title="Accendi/spegni torcia">🔦</button>
+      <input type="range" id="torchLevel" min="0" max="100" value="0" />
+      <span class="lvl" id="torchLvlTxt">0%</span>
     </div>
 
     <div class="dpad">
@@ -561,6 +605,44 @@
       clearInterval(camTimer);
       camTimer = null;
     }
+
+    // =====================================================
+    //  TORCIA LED (cursore intensità)
+    // =====================================================
+    const torchBtn   = document.getElementById('torchBtn');
+    const torchLevel = document.getElementById('torchLevel');
+    const torchLvlTxt= document.getElementById('torchLvlTxt');
+
+    let torchLastPct = 70;          // livello ricordato quando riaccendi
+    let torchSent = 0;              // ultimo livello inviato (evita spam)
+
+    async function sendTorch(pct) {
+      const level = Math.round(pct * 255 / 100);
+      torchLvlTxt.textContent = pct + '%';
+      torchBtn.classList.toggle('on', pct > 0);
+      if (level === torchSent) return;
+      torchSent = level;
+      try {
+        await fetch('/api/camera/led', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ level })
+        });
+      } catch (err) { /* offline: riproverà al prossimo movimento */ }
+    }
+
+    torchLevel.addEventListener('input', () => {
+      const pct = Number(torchLevel.value);
+      if (pct > 0) torchLastPct = pct;
+      sendTorch(pct);
+    });
+
+    torchBtn.addEventListener('click', () => {
+      const accesa = Number(torchLevel.value) > 0;
+      const pct = accesa ? 0 : (torchLastPct || 70);
+      torchLevel.value = pct;
+      sendTorch(pct);
+    });
 
     // =====================================================
     //  SCHERMO INTERO
