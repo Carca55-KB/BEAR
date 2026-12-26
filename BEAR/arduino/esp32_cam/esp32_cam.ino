@@ -42,7 +42,7 @@ const char* DEVICE_NAME = "ESP32-CAM";
 
 // intervallo cattura: la rete NON blocca più il loop, quindi
 // possiamo essere aggressivi (il limite diventa la banda)
-const unsigned long FRAME_MS = 150;    // ~6.6 fps di cattura
+const unsigned long FRAME_MS = 120;    // ~8.3 fps di cattura
 
 // ============ PIN OV2640 — modulo AI-Thinker ============
 // VALORI COPIATI da camera_pins.h dell'esempio ufficiale
@@ -122,7 +122,7 @@ bool initCamera() {
   config.pin_reset    = RESET_GPIO_NUM;
   config.xclk_freq_hz = 20000000;
   config.pixel_format = PIXFORMAT_JPEG;
-  config.jpeg_quality = 15;
+  config.jpeg_quality = 12;      // più nitido (4 min .. 63 max)
   config.fb_count     = 1;
   config.jpeg_buffer_size = 0;
   config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
