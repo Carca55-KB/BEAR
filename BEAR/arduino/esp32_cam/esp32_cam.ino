@@ -61,24 +61,12 @@ int frameCount = 0;
 int failCount = 0;
 
 // --------------------------------------------------------
-//  Test: la camera produce frame? (prima del WiFi)
+//  Diagnostica: quanto ci vuole per il PRIMO frame?
 // --------------------------------------------------------
-void testFrames(unsigned long ms) {
-  Serial.println("--- TEST FRAME (200ms per 3s) ---");
-  unsigned long t0 = millis();
-  int ok = 0, ko = 0;
-  while (millis() - t0 < ms) {
-    camera_fb_t *fb = esp_camera_fb_get();
-    if (fb) {
-      ok++;
-      if (ok <= 3) Serial.printf("  frame OK: %u bytes\n", (unsigned)fb->len);
-      esp_camera_fb_return(fb);
-    } else {
-      ko++;
-    }
-    delay(200);
-  }
-  Serial.printf("--- TEST: %d frame buoni, %d vuoti ---\n", ok, ko);
+void printMemDiag(const char* fase) {
+  Serial.printf("[mem] %s → heap: %u, PSRAM libera: %u\n",
+                fase, (unsigned)ESP.getFreeHeap(),
+                (unsigned)ESP.getFreePsram());
 }
 
 // --------------------------------------------------------
@@ -136,13 +124,12 @@ bool initCamera() {
     return false;
   }
 
-  // Regolazioni base
+  // Regolazioni base (come l'esempio ufficiale: solo framesize)
   sensor_t *s = esp_camera_sensor_get();
   if (s) {
     s->set_framesize(s, FRAMESIZE_QVGA);   // riduci dopo l'init (come l'esempio ufficiale)
-    s->set_brightness(s, 0);
-    s->set_contrast(s, 0);
   }
+  printMemDiag("dopo init camera");
   Serial.println("Fotocamera inizializzata OK");
   return true;
 }
@@ -150,12 +137,28 @@ bool initCamera() {
 // --------------------------------------------------------
 //  Invia un frame JPEG al sito
 // --------------------------------------------------------
+unsigned long firstFrameAt = 0;      // quando è arrivato il 1° frame
+int noFrameCount = 0;                // tentativi falliti
+unsigned long lastDiag = 0;
+
 void sendFrame() {
   camera_fb_t *fb = esp_camera_fb_get();
   if (!fb) {
-    // solo log ogni ~2s per non intasare
-    if (millis() % 2000 < FRAME_MS) Serial.println("Frame non disponibile!");
+    noFrameCount++;
+    // Diagnosi ogni 3s: da quanto aspettiamo e quanti tentativi
+    if (millis() - lastDiag >= 3000) {
+      lastDiag = millis();
+      Serial.printf("Nessun frame da %.1fs (tentativi: %d)\n",
+                    millis() / 1000.0, noFrameCount);
+    }
     return;
+  }
+
+  // Primo frame: annota il tempo trascorso dall'avvio
+  if (firstFrameAt == 0) {
+    firstFrameAt = millis();
+    Serial.printf(">>> PRIMO FRAME dopo %.1fs: %u bytes\n",
+                  firstFrameAt / 1000.0, (unsigned)fb->len);
   }
 
   if (WiFi.status() != WL_CONNECTED) {
@@ -219,7 +222,8 @@ void setup() {
     if (s) {
       Serial.printf("Sensore PID: 0x%x (0x26=OV2640, 0x30=OV3660)\n", (unsigned)s->id.PID);
     }
-    testFrames(3000);          // ← la camera funziona DA SOLA?
+    // Nessun fb_get qui: come l'esempio ufficiale, il primo frame
+    // viene richiesto solo in loop (misuriamo quanto ci vuole)
   } else {
     Serial.println("FALLITO init fotocamera!");
   }
