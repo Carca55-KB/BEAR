@@ -132,8 +132,8 @@ bool initCamera() {
 void sendFrame() {
   camera_fb_t *fb = esp_camera_fb_get();
   if (!fb) {
-    Serial.println("Frame non disponibile!");
-    failCount++;
+    // solo log ogni ~2s per non intasare
+    if (millis() % 2000 < FRAME_MS) Serial.println("Frame non disponibile!");
     return;
   }
 
@@ -187,11 +187,18 @@ void sendHeartbeat() {
 // --------------------------------------------------------
 void setup() {
   Serial.begin(115200);
+  Serial.setDebugOutput(true);   // log estesi della libreria camera
   Serial.println("\nBEAR ESP32-CAM — avvio...");
 
-  // (niente LED: su ESP32-CAM i pin LED sono usati dalla fotocamera)
+  // 1) PRIMA la fotocamera (come l'esempio ufficiale: la camera va
+  //    inizializzata con l'heap pulito, prima del WiFi)
+  if (initCamera()) {
+    Serial.println("Fotocamera pronta.");
+  } else {
+    Serial.println("FALLITO init fotocamera!");
+  }
 
-  // WiFi
+  // 2) POI il WiFi
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.print("Connessione WiFi");
@@ -203,15 +210,9 @@ void setup() {
   if (WiFi.status() == WL_CONNECTED) {
     Serial.print("\nConnesso! IP: ");
     Serial.println(WiFi.localIP());
+    WiFi.setSleep(false);        // niente sleep = frame più regolari
   } else {
     Serial.println("\nWiFi non connesso!");
-  }
-
-  // Fotocamera
-  if (initCamera()) {
-    Serial.println("Fotocamera pronta.");
-  } else {
-    Serial.println("FALLITO init fotocamera!");
   }
 
   sendHeartbeat();
