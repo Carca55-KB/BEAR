@@ -31,7 +31,7 @@ const char* CAM_URL   = "https://bear-me0e.onrender.com/api/camera";
 const char* HB_URL    = "https://bear-me0e.onrender.com/api/devices/heartbeat";
 const char* DEVICE_NAME = "ESP32-CAM";
 
-const unsigned long FRAME_MS   = 700;    // intervallo tra un frame e l'altro (~1.4 fps)
+const unsigned long FRAME_MS   = 300;    // intervallo tra un frame e l'altro (~3.3 fps)
 const unsigned long HB_INTERVAL = 5000;  // heartbeat ogni 5s
 
 // ============ PIN OV2640 — modulo AI-Thinker ============
@@ -144,6 +144,30 @@ unsigned long firstFrameAt = 0;      // quando è arrivato il 1° frame
 int noFrameCount = 0;                // tentativi falliti
 unsigned long lastDiag = 0;
 
+// Connessione HTTPS PERSISTENTE: l'handshake TLS (costosissimo,
+// 1-2s su ESP32) viene fatto una volta sola e poi riusato
+// per tutti i frame successivi (keep-alive)
+WiFiClientSecure camClient;
+HTTPClient camHttp;
+bool camHttpReady = false;
+
+bool ensureCamHttp() {
+  if (WiFi.status() != WL_CONNECTED) {
+    camHttpReady = false;
+    return false;
+  }
+  if (camHttpReady) return true;
+
+  camClient.setInsecure();          // accetta il certificato di Render
+  if (!camHttp.begin(camClient, CAM_URL)) return false;
+  camHttp.addHeader("Content-Type", "image/jpeg");
+  camHttp.setConnectTimeout(5000);
+  camHttp.setTimeout(5000);
+  camHttpReady = true;
+  Serial.println("Connessione camera aperta (TLS ok)");
+  return true;
+}
+
 void sendFrame() {
   camera_fb_t *fb = esp_camera_fb_get();
   if (!fb) {
@@ -164,28 +188,23 @@ void sendFrame() {
                   firstFrameAt / 1000.0, (unsigned)fb->len);
   }
 
-  if (WiFi.status() != WL_CONNECTED) {
+  if (!ensureCamHttp()) {
     esp_camera_fb_return(fb);
     return;
   }
 
-  WiFiClientSecure client;
-  client.setInsecure();          // accetta il certificato HTTPS di Render
-
-  HTTPClient http;
-  if (http.begin(client, CAM_URL)) {
-    http.addHeader("Content-Type", "image/jpeg");
-    int code = http.POST(fb->buf, fb->len);   // invia i byte grezzi JPEG
-    if (code == 200 || code == 201) {
-      frameCount++;
-      if (frameCount % 10 == 0) {
-        Serial.printf("Frame inviati: %d (%d bytes)\n", frameCount, fb->len);
-      }
-    } else {
-      Serial.printf("Errore invio frame: %d\n", code);
-      failCount++;
+  int code = camHttp.POST(fb->buf, fb->len);   // byte grezzi JPEG
+  if (code == 200 || code == 201) {
+    frameCount++;
+    if (frameCount % 20 == 0) {
+      Serial.printf("Frame inviati: %d (%d bytes)\n", frameCount, fb->len);
     }
-    http.end();
+  } else {
+    // Connessione rotta: la riapriamo al prossimo frame
+    Serial.printf("Errore invio frame: %d → riconnessione\n", code);
+    camHttp.end();
+    camHttpReady = false;
+    failCount++;
   }
   esp_camera_fb_return(fb);   // SEMPRE restituire il buffer!
 }

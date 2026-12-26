@@ -555,7 +555,7 @@
     function startCamera() {
       if (camTimer) return;
       pollCamera();
-      camTimer = setInterval(pollCamera, 500);   // ~2 fps di richieste
+      camTimer = setInterval(pollCamera, 300);   // ~3 fps di richieste
     }
     function stopCamera() {
       clearInterval(camTimer);
