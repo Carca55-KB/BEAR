@@ -36,19 +36,10 @@
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: clamp(1.2rem, 3vw, 2rem);
-      /* Due colonne su PC: VIDEO (sinistra) | COMANDI (destra) */
-      display: grid;
-      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-      gap: clamp(1.2rem, 3vw, 2rem);
-      align-items: start;
-    }
-    .panel-cam { min-width: 0; }
-    .panel-ctrl {
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 1.5rem;
-      width: 100%;
     }
 
     /* ---- Bottoni schermo intero ---- */
@@ -192,7 +183,6 @@
 
     /* Centratura "sicura" nel mezzo dello schermo */
     .fs-overlay .cam,
-    .fs-overlay .cam-host,
     .fs-overlay .torch,
     .fs-overlay .dpad,
     .fs-overlay .fs-side {
@@ -374,8 +364,6 @@
 
     /* ---- Schermi stretti (tablet/telefono): una colonna sola ---- */
     @media (max-width: 900px) {
-      .panel { grid-template-columns: 1fr; }
-
       /* Overlay compatto: barre fisse in alto/basso (non consumano
          altezza), croce più piccola → video + comandi ENTRANO TUTTI
          senza scorrere */
@@ -445,52 +433,33 @@
   </p>
 
   <div class="panel">
-    <!-- ===== COLONNA SINISTRA: VIDEO LIVE ===== -->
-    <div class="panel-cam" id="camHostMain">
-      <div class="cam" id="camBox">
-        <img id="camFeed" alt="video rover" />
-        <div class="cam-placeholder" id="camPlaceholder">
-          <span class="big">📷</span>
-          <span id="camMsg">In attesa della telecamera…</span>
-        </div>
-        <div class="cam-badge off" id="camBadge"><span class="rec"></span><span id="camBadgeTxt">OFFLINE</span></div>
-        <div class="cam-fps" id="camFps"></div>
-      </div>
-      <div class="hint" style="margin-top: 0.8rem">
-        Feed live dall'ESP32-CAM — lo trovi anche nell'overlay a schermo intero
+    <div class="device">
+      <div class="dot js-dev-dot"></div>
+      <div class="txt">
+        <div class="state js-dev-state">Ricerca dispositivo…</div>
+        <div class="meta js-dev-meta">-</div>
       </div>
     </div>
 
-    <!-- ===== COLONNA DESTRA: COMANDI ===== -->
-    <div class="panel-ctrl">
-      <div class="device">
-        <div class="dot js-dev-dot"></div>
-        <div class="txt">
-          <div class="state js-dev-state">Ricerca dispositivo…</div>
-          <div class="meta js-dev-meta">-</div>
-        </div>
-      </div>
+    <button class="fs-btn" id="fsOpen">⛶ Apri a schermo intero</button>
 
-      <button class="fs-btn" id="fsOpen">⛶ Apri a schermo intero</button>
+    <div class="dpad">
+      <button class="dir up"    data-dir="AVANTI"   title="Avanti (W)">▲</button>
+      <button class="dir left"  data-dir="SINISTRA" title="Sinistra (A)">◀</button>
+      <button class="dir right" data-dir="DESTRA"   title="Destra (D)">▶</button>
+      <button class="dir down"  data-dir="INDIETRO" title="Indietro (S)">▼</button>
+    </div>
 
-      <div class="dpad">
-        <button class="dir up"    data-dir="AVANTI"   title="Avanti (W)">▲</button>
-        <button class="dir left"  data-dir="SINISTRA" title="Sinistra (A)">◀</button>
-        <button class="dir right" data-dir="DESTRA"   title="Destra (D)">▶</button>
-        <button class="dir down"  data-dir="INDIETRO" title="Indietro (S)">▼</button>
-      </div>
+    <div class="status">
+      <div class="label">Stato attuale</div>
+      <div class="value js-state">STOP</div>
+      <div class="pins js-pins">left: LOW · right: LOW</div>
+    </div>
 
-      <div class="status">
-        <div class="label">Stato attuale</div>
-        <div class="value js-state">STOP</div>
-        <div class="pins js-pins">left: LOW · right: LOW</div>
-      </div>
-
-      <div class="hint">
-        Tieni premuto per muovere · al rilascio si ferma da solo<br>
-        Tastiera: <kbd>W</kbd> avanti · <kbd>S</kbd> indietro · <kbd>A</kbd> sinistra · <kbd>D</kbd> destra
-        (o le frecce) · <kbd>Spazio</kbd> stop
-      </div>
+    <div class="hint">
+      Tieni premuto per muovere · al rilascio si ferma da solo<br>
+      Tastiera: <kbd>W</kbd> avanti · <kbd>S</kbd> indietro · <kbd>A</kbd> sinistra · <kbd>D</kbd> destra
+      (o le frecce) · <kbd>Spazio</kbd> stop
     </div>
   </div>
 
@@ -511,8 +480,15 @@
       </div>
     </div>
 
-    <!-- Il video viene spostato qui dall'HTML quando apri l'overlay -->
-    <div class="cam-host" id="camHostFs"></div>
+    <div class="cam" id="camBox">
+      <img id="camFeed" alt="video rover" />
+      <div class="cam-placeholder" id="camPlaceholder">
+        <span class="big">📷</span>
+        <span id="camMsg">In attesa della telecamera…</span>
+      </div>
+      <div class="cam-badge off" id="camBadge"><span class="rec"></span><span id="camBadgeTxt">OFFLINE</span></div>
+      <div class="cam-fps" id="camFps"></div>
+    </div>
 
     <!-- Comandi accanto al video (torcia + croce) -->
     <div class="fs-side">
@@ -661,19 +637,6 @@
     const camBadge = document.getElementById('camBadge');
     const camBadgeTxt = document.getElementById('camBadgeTxt');
     const camFps = document.getElementById('camFps');
-    const camBox = document.getElementById('camBox');
-    const camHostMain = document.getElementById('camHostMain');
-    const camHostFs   = document.getElementById('camHostFs');
-
-    // Il riquadro video vive nella pagina normale (colonna sinistra):
-    // aprendo l'overlay viene spostato là dentro — un solo elemento,
-    // un solo flusso, niente doppio consumo di banda
-    function placeCam(where) {
-      const host = (where === 'fs') ? camHostFs : camHostMain;
-      if (camBox.parentElement === host) return;
-      host.appendChild(camBox);
-      if (camStreamOn) { closeStream(); openStream(); }   // riapre nel nuovo contenitore
-    }
 
     let camTimer = null;
     let camLastOk = 0;
@@ -799,7 +762,6 @@
     function showOverlay() {
       overlay.classList.add('open');
       document.body.style.overflow = 'hidden';
-      placeCam('fs');          // il video passa dentro l'overlay
       startCamera();
     }
     function hideOverlay() {
@@ -807,7 +769,7 @@
       document.body.style.overflow = '';
       heldKeys.clear();
       release();
-      placeCam('main');        // il video torna nella pagina e RESTA attivo
+      stopCamera();
     }
 
     async function openFullscreen() {
@@ -881,9 +843,6 @@
     }
     checkDevices();
     setInterval(checkDevices, 5000);
-
-    // Il feed video è attivo anche nella pagina normale
-    startCamera();
   </script>
 
 </body>
