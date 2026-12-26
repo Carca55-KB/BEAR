@@ -244,6 +244,25 @@ app.get('/api/camera/status', (req, res) => {
   res.json({ online: age < FRAME_MAX_AGE, age_ms: age, bytes: lastFrame.data.length });
 });
 
+// ---- Torcia LED dell'ESP32-CAM ----
+// Il sito imposta l'intensità, la CAM la legge e la applica al LED
+let camLedLevel = 0;                  // 0-255
+
+// POST /api/camera/led  body: { level: 0-255 }
+app.post('/api/camera/led', (req, res) => {
+  const lvl = parseInt(req.body && req.body.level, 10);
+  if (isNaN(lvl) || lvl < 0 || lvl > 255) {
+    return res.status(400).json({ error: 'level deve essere 0-255' });
+  }
+  camLedLevel = lvl;
+  res.json({ ok: true, level: camLedLevel });
+});
+
+// GET /api/camera/led  → { level }  (la CAM fa polling qui)
+app.get('/api/camera/led', (req, res) => {
+  res.json({ level: camLedLevel });
+});
+
 // Health check
 app.get('/api/health', async (req, res) => {
   try {
