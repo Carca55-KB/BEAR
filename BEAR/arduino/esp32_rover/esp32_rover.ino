@@ -23,8 +23,8 @@
 
 // ============ CONFIGURAZIONE ============
 // SSID e password arrivano da secrets.h (file locale, non su GitHub)
-const char* WIFI_SSID = "Carca";
-const char* WIFI_PASS = "WIFI_PASS";
+const char* WIFI_SSID = WIFI_SSID_DEF;
+const char* WIFI_PASS = WIFI_PASS_DEF;
 const char* API_URL   = "https://bear-me0e.onrender.com/api/motors";
 const char* HB_URL    = "https://bear-me0e.onrender.com/api/devices/heartbeat";
 const char* DEVICE_NAME = "ESP32-rover";       // nome mostrato sul sito
