@@ -219,15 +219,42 @@
     /* ---- Telecamera ---- */
     .cam {
       position: relative;
-      /* Ingrandito: fino a 960px, ma mai più alto della finestra
-         (lasca spazio a barra superiore, torcia e comandi) */
-      width: min(960px, 96vw, calc((100vh - 260px) * 4 / 3));
+      /* Versione "impilata" (schermi stretti): il limite è l'altezza,
+         perché sotto il video ci sono torcia e croce */
+      width: min(96vw, calc((100vh - 540px) * 4 / 3));
+      min-width: 240px;
       aspect-ratio: 4 / 3;
       background: #111;
       border: 2px solid var(--border);
       border-radius: 14px;
       overflow: hidden;
       box-shadow: 0 10px 30px rgba(0,0,0,0.18);
+    }
+
+    /* Colonna comandi: su schermi stretti i figli restano nel flusso
+       dell'overlay (video → torcia → croce, come prima) */
+    .fs-side { display: contents; }
+
+    /* ---- Schermi larghi: VIDEO AFFIANCATO AI COMANDI ----
+       La croce e la torcia vanno a destra, il video prende tutto
+       lo spazio rimanente (fino a 1100px invece di 640) */
+    @media (min-width: 901px) {
+      .fs-overlay {
+        flex-direction: row;
+        gap: 2.5rem;
+        padding-top: 4.5rem;      /* sblocca la barra superiore */
+        padding-bottom: 4rem;     /* sblocca la barra inferiore */
+      }
+      .fs-side {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2rem;
+      }
+      .fs-overlay .cam {
+        width: min(1100px, calc(100vw - 480px), calc((100vh - 150px) * 4 / 3));
+      }
     }
     .cam img {
       width: 100%;
@@ -405,18 +432,21 @@
       <div class="cam-fps" id="camFps"></div>
     </div>
 
-    <!-- Torcia LED della CAM -->
-    <div class="torch" id="torchBox">
-      <button id="torchBtn" title="Accendi/spegni torcia">🔦</button>
-      <input type="range" id="torchLevel" min="0" max="100" value="0" />
-      <span class="lvl" id="torchLvlTxt">0%</span>
-    </div>
+    <!-- Comandi accanto al video (torcia + croce) -->
+    <div class="fs-side">
+      <!-- Torcia LED della CAM -->
+      <div class="torch" id="torchBox">
+        <button id="torchBtn" title="Accendi/spegni torcia">🔦</button>
+        <input type="range" id="torchLevel" min="0" max="100" value="0" />
+        <span class="lvl" id="torchLvlTxt">0%</span>
+      </div>
 
-    <div class="dpad">
-      <button class="dir up"    data-dir="AVANTI"   title="Avanti (W)">▲</button>
-      <button class="dir left"  data-dir="SINISTRA" title="Sinistra (A)">◀</button>
-      <button class="dir right" data-dir="DESTRA"   title="Destra (D)">▶</button>
-      <button class="dir down"  data-dir="INDIETRO" title="Indietro (S)">▼</button>
+      <div class="dpad">
+        <button class="dir up"    data-dir="AVANTI"   title="Avanti (W)">▲</button>
+        <button class="dir left"  data-dir="SINISTRA" title="Sinistra (A)">◀</button>
+        <button class="dir right" data-dir="DESTRA"   title="Destra (D)">▶</button>
+        <button class="dir down"  data-dir="INDIETRO" title="Indietro (S)">▼</button>
+      </div>
     </div>
 
     <div class="fs-bottom">
