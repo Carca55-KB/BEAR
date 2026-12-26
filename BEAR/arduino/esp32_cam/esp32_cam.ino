@@ -7,11 +7,18 @@
  *                                    l'overlay a schermo
  *                                    intero mostra il video
  *
- *  Come funziona:
+ *  Come funziona (OTTIMIZZATO per fluidità):
  *   1. Si connette al WiFi
  *   2. Inizializza la fotocamera OV2640
- *   3. Ogni FRAME_MS cattura un frame JPEG e lo invia al sito
- *   4. Manda anche il heartbeat (compare come "ESP32-CAM" sul sito)
+ *   3. loop()    → CATTURA i frame e li mette in coda (non blocca)
+ *   4. senderTask→ INVIA i frame al sito (blocca solo lui)
+ *   → cattura e invio sono SOVRAPPOSTI: la rete non ferma il video
+ *
+ *  UNA SOLA connessione TLS per tutto:
+ *   - frame JPEG         (POST /api/camera?name=..&ip=..)
+ *   - presenza dispositivo (viaggia nei query string)
+ *   - livello torcia     (torna nella risposta JSON del frame)
+ *   → niente heartbeat separato, niente polling LED
  *
  *  NOTA: ESP32-CAM usa quasi tutti i pin per la fotocamera:
  *  non è la scheda che pilota i motori (quella è l'altro ESP32).
@@ -22,18 +29,20 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
 #include "secrets.h"   // WiFi SSID/password — file locale, NON su GitHub
 
 // ============ CONFIGURAZIONE ============
 const char* WIFI_SSID = WIFI_SSID_DEF;
 const char* WIFI_PASS = WIFI_PASS_DEF;
-const char* CAM_URL   = "https://bear-me0e.onrender.com/api/camera";
-const char* LED_URL   = "https://bear-me0e.onrender.com/api/camera/led";
-const char* HB_URL    = "https://bear-me0e.onrender.com/api/devices/heartbeat";
+const char* CAM_HOST  = "https://bear-me0e.onrender.com";
 const char* DEVICE_NAME = "ESP32-CAM";
 
-const unsigned long FRAME_MS   = 250;    // intervallo tra un frame e l'altro (~4 fps)
-const unsigned long HB_INTERVAL = 5000;  // heartbeat ogni 5s
+// intervallo cattura: la rete NON blocca più il loop, quindi
+// possiamo essere aggressivi (il limite diventa la banda)
+const unsigned long FRAME_MS = 150;    // ~6.6 fps di cattura
 
 // ============ PIN OV2640 — modulo AI-Thinker ============
 // VALORI COPIATI da camera_pins.h dell'esempio ufficiale
@@ -55,34 +64,42 @@ const unsigned long HB_INTERVAL = 5000;  // heartbeat ogni 5s
 #define VSYNC_GPIO_NUM    25
 #define HREF_GPIO_NUM     23
 #define PCLK_GPIO_NUM     22
-// NOTA: su alcune clone GPIO4 è sia LED flash sia D0 della camera:
-// per sicurezza non lo tocchiamo
+// NOTA: GPIO4 è il flash LED (usato dalla torcia)
 
+// ============ TORCIA (GPIO4, PWM via LEDC) ============
+#define TORCIA_GPIO       4
+#define TORCIA_FREQ     5000          // PWM 5 kHz
+#define TORCIA_BITS        8          // duty 0-255
+#define TORCIA_RAMP_MS    15          // dissolvenza: passo ogni 15ms
 
 unsigned long lastFrame = 0;
-unsigned long lastHb = 0;
 int frameCount = 0;
 int failCount = 0;
 
-// --------------------------------------------------------
-//  Diagnostica: quanto ci vuole per il PRIMO frame?
-// --------------------------------------------------------
-void printMemDiag(const char* fase) {
-  Serial.printf("[mem] %s → heap: %u, PSRAM libera: %u\n",
-                fase, (unsigned)ESP.getFreeHeap(),
-                (unsigned)ESP.getFreePsram());
-}
+// Torcia: target aggiornato dal senderTask (dalla risposta del server),
+// attuale fatto scivolare dal loop con una dissolvenza
+volatile int ledTarget = 0;
+int ledCurrent = 0;
+unsigned long lastLedRamp = 0;
+
+// Coda frame: loop() cattura, senderTask invia
+QueueHandle_t frameQueue = nullptr;
+
+// Connessione HTTPS PERSISTENTE (usata SOLO dal senderTask):
+// handshake TLS fatto una volta, poi riusato per tutti i frame
+WiFiClientSecure camClient;
+HTTPClient camHttp;
+bool camHttpReady = false;
+String camUrl;                        // costruita all'avvio (con IP)
 
 // --------------------------------------------------------
-//  Setup fotocamera (con diagnosi e fallback)
+//  Setup fotocamera
 // --------------------------------------------------------
 bool initCamera() {
-  // --- Diagnosi: cosa ha la scheda? ---
-  Serial.printf("PSRAM: %s\n", psramFound() ? "TROVATA" : "ASSENTE");
+  Serial.printf("PSRAM: %s (%u byte)\n",
+                psramFound() ? "TROVATA" : "ASSENTE",
+                (unsigned)ESP.getFreePsram());
   Serial.printf("Heap libero: %u byte\n", (unsigned)ESP.getFreeHeap());
-  if (psramFound()) {
-    Serial.printf("PSRAM size: %u byte\n", (unsigned)ESP.getFreePsram());
-  }
 
   camera_config_t config;
   config.ledc_channel = LEDC_CHANNEL_0;
@@ -105,22 +122,22 @@ bool initCamera() {
   config.pin_reset    = RESET_GPIO_NUM;
   config.xclk_freq_hz = 20000000;
   config.pixel_format = PIXFORMAT_JPEG;
-  config.jpeg_quality = 12;
+  config.jpeg_quality = 15;
   config.fb_count     = 1;
   config.jpeg_buffer_size = 0;
   config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
   config.fb_location  = CAMERA_FB_IN_PSRAM;
   config.frame_size   = FRAMESIZE_UXGA;   // buffer grande iniziale (serve con PSRAM)
 
-  // Se c'è la PSRAM: JPEG con 2 buffer
-  // jpeg_quality: 4 (nitido, pesante) .. 63 (compresso, leggero)
   if (psramFound()) {
-    config.jpeg_quality = 30;      // molto compresso = veloce, immagine "a scacchi"
-    config.fb_count     = 2;
+    // 3 buffer: 1 in uso dal sender, 1 in coda, 1 per la camera
+    // → la cattura non si ferma mai aspettando
+    config.fb_count     = 3;
     config.grab_mode    = CAMERA_GRAB_LATEST;
   } else {
     config.frame_size   = FRAMESIZE_SVGA;
     config.fb_location  = CAMERA_FB_IN_DRAM;
+    config.fb_count     = 1;
   }
 
   esp_err_t err = esp_camera_init(&config);
@@ -129,30 +146,19 @@ bool initCamera() {
     return false;
   }
 
-  // Regolazioni base (come l'esempio ufficiale: solo framesize)
+  // VGA 640x480: coincide con la larghezza del riquadro nel sito
+  // → niente ingrandimento, immagine nitida "al vero"
   sensor_t *s = esp_camera_sensor_get();
   if (s) {
-    s->set_framesize(s, FRAMESIZE_QVGA);   // riduci dopo l'init (come l'esempio ufficiale)
+    s->set_framesize(s, FRAMESIZE_VGA);
   }
-  printMemDiag("dopo init camera");
-  Serial.println("Fotocamera inizializzata OK");
+  Serial.println("Fotocamera inizializzata OK (VGA 640x480)");
   return true;
 }
 
 // --------------------------------------------------------
-//  Invia un frame JPEG al sito
+//  Connessione al sito (solo senderTask la usa)
 // --------------------------------------------------------
-unsigned long firstFrameAt = 0;      // quando è arrivato il 1° frame
-int noFrameCount = 0;                // tentativi falliti
-unsigned long lastDiag = 0;
-
-// Connessione HTTPS PERSISTENTE: l'handshake TLS (costosissimo,
-// 1-2s su ESP32) viene fatto una volta sola e poi riusato
-// per tutti i frame successivi (keep-alive)
-WiFiClientSecure camClient;
-HTTPClient camHttp;
-bool camHttpReady = false;
-
 bool ensureCamHttp() {
   if (WiFi.status() != WL_CONNECTED) {
     camHttpReady = false;
@@ -160,8 +166,13 @@ bool ensureCamHttp() {
   }
   if (camHttpReady) return true;
 
-  camClient.setInsecure();          // accetta il certificato di Render
-  if (!camHttp.begin(camClient, CAM_URL)) return false;
+  // URL con nome/IP: il server aggiorna la lista dispositivi
+  // da qui → niente heartbeat separato
+  camUrl = String(CAM_HOST) + "/api/camera?name=" + DEVICE_NAME +
+           "&ip=" + WiFi.localIP().toString();
+
+  camClient.setInsecure();            // accetta il certificato di Render
+  if (!camHttp.begin(camClient, camUrl)) return false;
   camHttp.addHeader("Content-Type", "image/jpeg");
   camHttp.setConnectTimeout(5000);
   camHttp.setTimeout(5000);
@@ -170,132 +181,52 @@ bool ensureCamHttp() {
   return true;
 }
 
-void sendFrame() {
-  camera_fb_t *fb = esp_camera_fb_get();
-  if (!fb) {
-    noFrameCount++;
-    // Diagnosi ogni 3s: da quanto aspettiamo e quanti tentativi
-    if (millis() - lastDiag >= 3000) {
-      lastDiag = millis();
-      Serial.printf("Nessun frame da %.1fs (tentativi: %d)\n",
-                    millis() / 1000.0, noFrameCount);
+// --------------------------------------------------------
+//  SENDER TASK: invia i frame senza bloccare la cattura
+// --------------------------------------------------------
+void senderTask(void*) {
+  camera_fb_t *fb = nullptr;
+
+  for (;;) {
+    // Aspetta un frame dalla coda (si blocca solo lui)
+    if (xQueueReceive(frameQueue, &fb, portMAX_DELAY) != pdTRUE || fb == nullptr) {
+      continue;
     }
-    return;
-  }
 
-  // Primo frame: annota il tempo trascorso dall'avvio
-  if (firstFrameAt == 0) {
-    firstFrameAt = millis();
-    Serial.printf(">>> PRIMO FRAME dopo %.1fs: %u bytes\n",
-                  firstFrameAt / 1000.0, (unsigned)fb->len);
-  }
-
-  if (!ensureCamHttp()) {
-    esp_camera_fb_return(fb);
-    return;
-  }
-
-  int code = camHttp.POST(fb->buf, fb->len);   // byte grezzi JPEG
-  if (code == 200 || code == 201) {
-    frameCount++;
-    if (frameCount % 20 == 0) {
-      Serial.printf("Frame inviati: %d (%d bytes)\n", frameCount, fb->len);
+    if (!ensureCamHttp()) {
+      esp_camera_fb_return(fb);
+      vTaskDelay(pdMS_TO_TICKS(500));
+      continue;
     }
-  } else {
-    // Connessione rotta: la riapriamo al prossimo frame
-    Serial.printf("Errore invio frame: %d → riconnessione\n", code);
-    camHttp.end();
-    camHttpReady = false;
-    failCount++;
-  }
-  esp_camera_fb_return(fb);   // SEMPRE restituire il buffer!
-}
 
-// --------------------------------------------------------
-//  Heartbeat: annuncia che la telecamera è viva
-// --------------------------------------------------------
-void sendHeartbeat() {
-  if (WiFi.status() != WL_CONNECTED) return;
-
-  WiFiClientSecure client;
-  client.setInsecure();
-
-  HTTPClient http;
-  if (!http.begin(client, HB_URL)) return;
-  http.addHeader("Content-Type", "application/json");
-
-  String body = "{\"name\":\"" + String(DEVICE_NAME) +
-                "\",\"ip\":\"" + WiFi.localIP().toString() + "\"}";
-  http.POST(body);
-  http.end();
-}
-
-// --------------------------------------------------------
-//  TORCIA LED (GPIO4, PWM via LEDC)
-//  Fa polling di /api/camera/led: il sito imposta il livello
-// --------------------------------------------------------
-#define TORCIA_GPIO       4         // flash LED sulla AI-Thinker
-#define TORCIA_FREQ     5000        // PWM 5 kHz
-#define TORCIA_BITS        8        // duty 0-255
-#define TORCIA_POLL_MS   300        // controllo intensità ogni 300ms
-#define TORCIA_RAMP_MS    15        // passo di dissolvenza ogni 15ms
-
-WiFiClientSecure ledClient;
-HTTPClient ledHttp;
-bool ledHttpReady = false;
-unsigned long lastLedPoll = 0;
-unsigned long lastLedRamp = 0;
-int ledTarget = 0;                  // livello voluto dal sito
-int ledCurrent = 0;                 // livello attuale (dissolvenza)
-
-bool ensureLedHttp() {
-  if (WiFi.status() != WL_CONNECTED) { ledHttpReady = false; return false; }
-  if (ledHttpReady) return true;
-  ledClient.setInsecure();
-  if (!ledHttp.begin(ledClient, LED_URL)) return false;
-  ledHttp.setTimeout(4000);
-  ledHttpReady = true;
-  return true;
-}
-
-void pollTorcia() {
-  // --- 1) Legge il livello voluto dal sito ---
-  if (millis() - lastLedPoll >= TORCIA_POLL_MS) {
-    lastLedPoll = millis();
-    if (ensureLedHttp()) {
-      int code = ledHttp.GET();
-      if (code != 200) {
-        ledHttp.end();
-        ledHttpReady = false;        // riapri al prossimo giro
-      } else {
-        String body = ledHttp.getString();
-        // risposta: {"level":128}
-        int i = body.indexOf("level");
+    int code = camHttp.POST(fb->buf, fb->len);   // byte grezzi JPEG
+    if (code == 200 || code == 201) {
+      // La risposta contiene il livello torcia aggiornato:
+      // {"ok":true,"bytes":123,"led":64}
+      String resp = camHttp.getString();
+      int i = resp.indexOf("\"led\"");
+      if (i >= 0) {
+        i = resp.indexOf(':', i);
         if (i >= 0) {
-          i = body.indexOf(':', i);
-          if (i >= 0) {
-            int lvl = body.substring(i + 1).toInt();
-            if (lvl < 0) lvl = 0;
-            if (lvl > 255) lvl = 255;
-            if (lvl != ledTarget) {
-              ledTarget = lvl;
-              Serial.printf("Torcia → %d/255\n", ledTarget);
-            }
-          }
+          int lvl = resp.substring(i + 1).toInt();
+          if (lvl < 0) lvl = 0;
+          if (lvl > 255) lvl = 255;
+          ledTarget = lvl;
         }
       }
+      frameCount++;
+      if (frameCount % 30 == 0) {
+        Serial.printf("Frame inviati: %d (%d bytes)\n", frameCount, fb->len);
+      }
+    } else {
+      // Connessione rotta: la riapriamo al prossimo frame
+      Serial.printf("Errore invio frame: %d → riconnessione\n", code);
+      camHttp.end();
+      camHttpReady = false;
+      failCount++;
     }
-  }
-
-  // --- 2) Dissolvenza graduale verso il livello voluto ---
-  //    (invece di scattare: il LED "scivola" al nuovo valore)
-  if (ledCurrent != ledTarget && millis() - lastLedRamp >= TORCIA_RAMP_MS) {
-    lastLedRamp = millis();
-    int diff = ledTarget - ledCurrent;
-    int step = abs(diff) / 4;               // avvicinamento proporzionale
-    if (step < 1) step = 1;                 // almeno 1 → mai bloccato
-    ledCurrent += (diff > 0) ? step : -step;
-    ledcWrite(TORCIA_GPIO, ledCurrent);
+    esp_camera_fb_return(fb);   // SEMPRE restituire il buffer!
+    fb = nullptr;
   }
 }
 
@@ -304,19 +235,17 @@ void pollTorcia() {
 // --------------------------------------------------------
 void setup() {
   Serial.begin(115200);
-  Serial.setDebugOutput(true);   // log estesi della libreria camera
+  // Debug spento: la libreria camera loggherebbe ogni frame
+  Serial.setDebugOutput(false);
   Serial.println("\nBEAR ESP32-CAM — avvio...");
 
-  // 1) PRIMA la fotocamera (come l'esempio ufficiale: la camera va
-  //    inizializzata con l'heap pulito, prima del WiFi)
+  // 1) PRIMA la fotocamera (heap pulito, prima del WiFi)
   if (initCamera()) {
-    Serial.println("Fotocamera pronta.");
     sensor_t *s = esp_camera_sensor_get();
     if (s) {
-      Serial.printf("Sensore PID: 0x%x (0x26=OV2640, 0x30=OV3660)\n", (unsigned)s->id.PID);
+      Serial.printf("Sensore PID: 0x%x (0x26=OV2640, 0x30=OV3660)\n",
+                    (unsigned)s->id.PID);
     }
-    // Nessun fb_get qui: come l'esempio ufficiale, il primo frame
-    // viene richiesto solo in loop (misuriamo quanto ci vuole)
   } else {
     Serial.println("FALLITO init fotocamera!");
   }
@@ -338,20 +267,23 @@ void setup() {
     Serial.println("\nWiFi non connesso!");
   }
 
-  sendHeartbeat();
-  lastHb = millis();
+  // 3) Coda + task di invio (la cattura non bloccherà più)
+  frameQueue = xQueueCreate(1, sizeof(camera_fb_t*));
+  xTaskCreate(senderTask, "sender", 12288, nullptr, 2, nullptr);
 
-  // Torcia: PWM sul pin del flash LED
+  // 4) Torcia: PWM sul pin del flash LED
   if (ledcAttach(TORCIA_GPIO, TORCIA_FREQ, TORCIA_BITS)) {
     ledcWrite(TORCIA_GPIO, 0);      // spenta all'avvio
     Serial.println("Torcia pronta (GPIO4).");
   } else {
     Serial.println("ATTENZIONE: PWM torcia non inizializzato.");
   }
+
+  Serial.println("Pronto: cattura + invio asincrono.");
 }
 
 // --------------------------------------------------------
-//  LOOP
+//  LOOP — solo cattura + dissolvenza torcia (mai bloccante)
 // --------------------------------------------------------
 void loop() {
   // Riconnessione WiFi
@@ -361,18 +293,29 @@ void loop() {
     return;
   }
 
-  // Invio frame periodico
+  // Cattura frame e lo mette in coda (non aspetta la rete!)
   if (millis() - lastFrame >= FRAME_MS) {
     lastFrame = millis();
-    sendFrame();
+    camera_fb_t *fb = esp_camera_fb_get();
+    if (fb) {
+      camera_fb_t *old = nullptr;
+      // Coda piena → scarta il PIÙ VECCHIO (prevale il frame nuovo:
+      // così se la rete rallenta il video resta reale, senza ritardo)
+      if (xQueueReceive(frameQueue, &old, 0) == pdTRUE && old) {
+        esp_camera_fb_return(old);
+      }
+      xQueueSend(frameQueue, &fb, 0);
+    }
+    // se fb == NULL: la camera non ha ancora un frame pronto, riprova
   }
 
-  // Heartbeat
-  if (millis() - lastHb >= HB_INTERVAL) {
-    lastHb = millis();
-    sendHeartbeat();
+  // Dissolvenza torcia verso il livello voluto dal sito
+  if (ledCurrent != ledTarget && millis() - lastLedRamp >= TORCIA_RAMP_MS) {
+    lastLedRamp = millis();
+    int diff = (int)ledTarget - ledCurrent;
+    int step = abs(diff) / 4;               // avvicinamento proporzionale
+    if (step < 1) step = 1;                 // almeno 1 → mai bloccato
+    ledCurrent += (diff > 0) ? step : -step;
+    ledcWrite(TORCIA_GPIO, ledCurrent);
   }
-
-  // Torcia: controlla se il sito ha cambiato intensità
-  pollTorcia();
 }
