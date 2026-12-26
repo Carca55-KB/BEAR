@@ -31,7 +31,7 @@ const char* CAM_URL   = "https://bear-me0e.onrender.com/api/camera";
 const char* HB_URL    = "https://bear-me0e.onrender.com/api/devices/heartbeat";
 const char* DEVICE_NAME = "ESP32-CAM";
 
-const unsigned long FRAME_MS   = 300;    // intervallo tra un frame e l'altro (~3.3 fps)
+const unsigned long FRAME_MS   = 250;    // intervallo tra un frame e l'altro (~4 fps)
 const unsigned long HB_INTERVAL = 5000;  // heartbeat ogni 5s
 
 // ============ PIN OV2640 — modulo AI-Thinker ============
@@ -111,9 +111,10 @@ bool initCamera() {
   config.fb_location  = CAMERA_FB_IN_PSRAM;
   config.frame_size   = FRAMESIZE_UXGA;   // buffer grande iniziale (serve con PSRAM)
 
-  // Se c'è la PSRAM: JPEG ad alta qualità con 2 buffer
+  // Se c'è la PSRAM: JPEG con 2 buffer
+  // jpeg_quality: 4 (nitido, pesante) .. 63 (compresso, leggero)
   if (psramFound()) {
-    config.jpeg_quality = 10;
+    config.jpeg_quality = 20;      // più compresso = meno bytes = più fps
     config.fb_count     = 2;
     config.grab_mode    = CAMERA_GRAB_LATEST;
   } else {
