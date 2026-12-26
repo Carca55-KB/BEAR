@@ -211,6 +211,39 @@ app.get('/api/devices', async (req, res) => {
   }
 });
 
+// ---- API Telecamera (ESP32-CAM) ----
+
+// La CAM invia qui i frame JPEG (raw binary)
+// POST /api/camera  body: bytes JPEG
+let lastFrame = null;                 // { data: Buffer, ts: number }
+const FRAME_MAX_AGE = 15000;          // frame considerato "vivo" per 15s
+
+app.post('/api/camera', express.raw({ type: 'image/jpeg', limit: '3mb' }), (req, res) => {
+  if (!req.body || !req.body.length) {
+    return res.status(400).json({ error: 'frame vuoto' });
+  }
+  lastFrame = { data: req.body, ts: Date.now() };
+  res.json({ ok: true, bytes: req.body.length });
+});
+
+// Ultimo frame catturato (lo mostra il sito)
+// GET /api/camera  → image/jpeg
+app.get('/api/camera', (req, res) => {
+  if (!lastFrame) return res.status(404).json({ error: 'nessun frame' });
+  res.set('Content-Type', 'image/jpeg');
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Timestamp', String(lastFrame.ts));
+  res.send(lastFrame.data);
+});
+
+// Stato telecamera
+// GET /api/camera/status  → { online, age_ms, bytes }
+app.get('/api/camera/status', (req, res) => {
+  if (!lastFrame) return res.json({ online: false, age_ms: null, bytes: 0 });
+  const age = Date.now() - lastFrame.ts;
+  res.json({ online: age < FRAME_MAX_AGE, age_ms: age, bytes: lastFrame.data.length });
+});
+
 // Health check
 app.get('/api/health', async (req, res) => {
   try {
