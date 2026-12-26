@@ -51,7 +51,9 @@ const unsigned long HB_INTERVAL = 5000;  // heartbeat ogni 5s
 #define VSYNC_GPIO_NUM    25
 #define HREF_GPIO_NUM     23
 #define PCLK_GPIO_NUM     22
-#define LED_GPIO_NUM       4   // flash LED (opzionale)
+// NOTA: su alcune clone GPIO4 è sia LED flash sia D0 della camera:
+// per sicurezza non lo tocchiamo
+
 
 unsigned long lastFrame = 0;
 unsigned long lastHb = 0;
@@ -59,9 +61,16 @@ int frameCount = 0;
 int failCount = 0;
 
 // --------------------------------------------------------
-//  Setup fotocamera
+//  Setup fotocamera (con diagnosi e fallback)
 // --------------------------------------------------------
 bool initCamera() {
+  // --- Diagnosi: cosa ha la scheda? ---
+  Serial.printf("PSRAM: %s\n", psramFound() ? "TROVATA" : "ASSENTE");
+  Serial.printf("Heap libero: %u byte\n", (unsigned)ESP.getFreeHeap());
+  if (psramFound()) {
+    Serial.printf("PSRAM size: %u byte\n", (unsigned)ESP.getFreePsram());
+  }
+
   camera_config_t config;
   config.ledc_channel = LEDC_CHANNEL_0;
   config.ledc_timer   = LEDC_TIMER_0;
@@ -83,23 +92,39 @@ bool initCamera() {
   config.pin_reset    = RESET_GPIO_NUM;
   config.xclk_freq_hz = 20000000;
   config.pixel_format = PIXFORMAT_JPEG;
-  config.grab_mode    = CAMERA_GRAB_LATEST;
+  config.fb_location  = CAMERA_FB_IN_PSRAM;
+  config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
 
-  // QVGA 320x240: buon compromesso tra qualità e banda
-  config.frame_size   = FRAMESIZE_QVGA;
-  config.jpeg_quality = 12;     // 4 (alta) .. 63 (bassa)
-  config.fb_count     = 2;      // 2 buffer = meno frame persi
-
-  // Se la scheda non ha PSRAM, riduce tutto
-  if (!psramFound()) {
-    config.frame_size = FRAMESIZE_QQVGA;  // 160x120
+  // 1° tentativo: impostazioni "sicure" (funzionano con PSRAM reale)
+  if (psramFound()) {
+    config.frame_size   = FRAMESIZE_QVGA;   // 320x240
+    config.jpeg_quality = 12;
+    config.fb_count     = 2;
+  } else {
+    config.frame_size   = FRAMESIZE_QQVGA;  // 160x120
     config.jpeg_quality = 15;
-    config.fb_count = 1;
+    config.fb_count     = 1;
+    config.fb_location  = CAMERA_FB_IN_DRAM;
   }
 
   esp_err_t err = esp_camera_init(&config);
   if (err != ESP_OK) {
+    Serial.printf("1° tentativo fallito (0x%x) → riprovo minimale\n", err);
+
+    // 2° tentativo: il più leggero possibile
+    esp_camera_deinit();
+    config.frame_size   = FRAMESIZE_QQVGA;
+    config.jpeg_quality = 20;
+    config.fb_count     = 1;
+    config.fb_location  = CAMERA_FB_IN_DRAM;
+    config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
+    err = esp_camera_init(&config);
+  }
+
+  if (err != ESP_OK) {
     Serial.printf("Errore init fotocamera: 0x%x\n", err);
+    Serial.println("→ Controlla: alimentazione 5V stabile, cavo USB corto,");
+    Serial.println("  cavo piatto della camera ben inserito (faccia verso il chip).");
     return false;
   }
 
@@ -110,6 +135,7 @@ bool initCamera() {
     s->set_brightness(s, 0);    // -2 .. 2
     s->set_contrast(s, 0);
   }
+  Serial.println("Fotocamera inizializzata OK");
   return true;
 }
 
@@ -176,8 +202,7 @@ void setup() {
   Serial.begin(115200);
   Serial.println("\nBEAR ESP32-CAM — avvio...");
 
-  pinMode(LED_GPIO_NUM, OUTPUT);
-  digitalWrite(LED_GPIO_NUM, LOW);
+  // (niente LED: su ESP32-CAM i pin LED sono usati dalla fotocamera)
 
   // WiFi
   WiFi.mode(WIFI_STA);
@@ -198,7 +223,6 @@ void setup() {
   // Fotocamera
   if (initCamera()) {
     Serial.println("Fotocamera pronta.");
-    digitalWrite(LED_GPIO_NUM, HIGH);   // LED acceso = tutto ok
   } else {
     Serial.println("FALLITO init fotocamera!");
   }
