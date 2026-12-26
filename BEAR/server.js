@@ -217,12 +217,15 @@ app.get('/api/devices', async (req, res) => {
 // POST /api/camera  body: bytes JPEG
 let lastFrame = null;                 // { data: Buffer, ts: number }
 const FRAME_MAX_AGE = 15000;          // frame considerato "vivo" per 15s
+let frameTimes = [];                  // timestamp recenti → calcolo FPS
 
 app.post('/api/camera', express.raw({ type: 'image/jpeg', limit: '3mb' }), (req, res) => {
   if (!req.body || !req.body.length) {
     return res.status(400).json({ error: 'frame vuoto' });
   }
   lastFrame = { data: req.body, ts: Date.now() };
+  frameTimes.push(lastFrame.ts);
+  if (frameTimes.length > 60) frameTimes.shift();
   res.json({ ok: true, bytes: req.body.length });
 });
 
@@ -237,11 +240,37 @@ app.get('/api/camera', (req, res) => {
 });
 
 // Stato telecamera
-// GET /api/camera/status  → { online, age_ms, bytes }
+// GET /api/camera/status  → { online, age_ms, bytes, fps }
 app.get('/api/camera/status', (req, res) => {
-  if (!lastFrame) return res.json({ online: false, age_ms: null, bytes: 0 });
+  if (!lastFrame) return res.json({ online: false, age_ms: null, bytes: 0, fps: 0 });
   const age = Date.now() - lastFrame.ts;
-  res.json({ online: age < FRAME_MAX_AGE, age_ms: age, bytes: lastFrame.data.length });
+  // FPS = quanti frame negli ultimi 3 secondi
+  const cutoff = Date.now() - 3000;
+  const recent = frameTimes.filter(t => t >= cutoff);
+  const fps = recent.length >= 2
+    ? Math.round((recent.length - 1) * 1000 / (recent[recent.length - 1] - recent[0]) * 10) / 10
+    : 0;
+  res.json({ online: age < FRAME_MAX_AGE, age_ms: age, bytes: lastFrame.data.length, fps });
+});
+
+// Flusso continuo MJPEG: il browser apre UNA volta questo URL e il
+// server spinge ogni frame non appena arriva dall'ESP32
+// (molto più fluido del polling: niente attese tra un frame e l'altro)
+app.get('/api/camera/stream', (req, res) => {
+  res.set('Content-Type', 'multipart/x-mixed-replace; boundary=frame');
+  res.set('Cache-Control', 'no-store');
+  res.set('Connection', 'keep-alive');
+
+  let lastSentTs = 0;
+  const iv = setInterval(() => {
+    if (!lastFrame || lastFrame.ts === lastSentTs) return;
+    lastSentTs = lastFrame.ts;
+    res.write(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${lastFrame.data.length}\r\n\r\n`);
+    res.write(lastFrame.data);
+    res.write('\r\n');
+  }, 40);   // controllo ogni 40ms → latenza massima 40ms
+
+  req.on('close', () => clearInterval(iv));
 });
 
 // ---- Torcia LED dell'ESP32-CAM ----
