@@ -552,30 +552,25 @@
     let camLastOk = 0;
     let camFrames = 0;
     let camFpsWindow = Date.now();
+    let camStreamOn = false;
 
     function setCamBadge(online, text) {
       camBadge.className = 'cam-badge' + (online ? '' : ' off');
       camBadgeTxt.textContent = text;
     }
 
-    async function pollCamera() {
-      try {
-        const res = await fetch('/api/camera', { cache: 'no-store' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-
-        const blob = await res.blob();
-        if (!blob.size) throw new Error('frame vuoto');
-
-        const url = URL.createObjectURL(blob);
-        camImg.onload = () => { URL.revokeObjectURL(url); };
-        camImg.src = url;
-
+    // Il video arriva via FLUSSO CONTINUO (MJPEG): il browser apre
+    // l'URL una volta sola e il server spinge ogni frame non appena
+    // arriva dall'ESP32 — molto più fluido del polling
+    function openStream() {
+      if (camStreamOn) return;
+      camStreamOn = true;
+      camImg.onload = () => {
         camPlaceholder.style.display = 'none';
         camLastOk = Date.now();
         camFrames++;
         setCamBadge(true, 'LIVE');
-
-        // FPS (aggiornati ogni secondo)
+        // FPS locale (quanti frame rende il browser)
         const now = Date.now();
         if (now - camFpsWindow >= 1000) {
           const fps = Math.round(camFrames * 1000 / (now - camFpsWindow));
@@ -583,9 +578,26 @@
           camFrames = 0;
           camFpsWindow = now;
         }
-      } catch (err) {
-        // Nessun frame: se vecchio, mostra placeholder
-        if (Date.now() - camLastOk > 5000) {
+      };
+      camImg.src = '/api/camera/stream';
+    }
+
+    function closeStream() {
+      camStreamOn = false;
+      camImg.onload = null;
+      camImg.src = '';        // chiude la connessione col server
+    }
+
+    // Stato online/offline (leggero: una richiesta al secondo)
+    async function pollCamera() {
+      try {
+        const res = await fetch('/api/camera/status', { cache: 'no-store' });
+        const st = await res.json();
+        if (st.online) {
+          camLastOk = Date.now();
+          setCamBadge(true, 'LIVE');
+          if (st.fps > 0) camFps.textContent = st.fps + ' fps';
+        } else if (Date.now() - camLastOk > 5000) {
           setCamBadge(false, 'OFFLINE');
           camFps.textContent = '';
           if (camLastOk === 0) {
@@ -593,17 +605,19 @@
             camMsg.textContent = 'Nessun frame: accendi l\'ESP32-CAM';
           }
         }
-      }
+      } catch (err) { /* offline: il badge gestisce */ }
     }
 
     function startCamera() {
       if (camTimer) return;
+      openStream();
       pollCamera();
-      camTimer = setInterval(pollCamera, 300);   // ~3 fps di richieste
+      camTimer = setInterval(pollCamera, 1000);   // solo stato, il video è in flusso
     }
     function stopCamera() {
       clearInterval(camTimer);
       camTimer = null;
+      closeStream();
     }
 
     // =====================================================
