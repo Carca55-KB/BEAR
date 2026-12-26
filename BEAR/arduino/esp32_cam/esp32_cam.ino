@@ -237,13 +237,16 @@ void sendHeartbeat() {
 #define TORCIA_GPIO       4         // flash LED sulla AI-Thinker
 #define TORCIA_FREQ     5000        // PWM 5 kHz
 #define TORCIA_BITS        8        // duty 0-255
-#define TORCIA_POLL_MS   800        // controllo ogni 800ms
+#define TORCIA_POLL_MS   300        // controllo intensità ogni 300ms
+#define TORCIA_RAMP_MS    15        // passo di dissolvenza ogni 15ms
 
 WiFiClientSecure ledClient;
 HTTPClient ledHttp;
 bool ledHttpReady = false;
 unsigned long lastLedPoll = 0;
-int lastLedLevel = -1;
+unsigned long lastLedRamp = 0;
+int ledTarget = 0;                  // livello voluto dal sito
+int ledCurrent = 0;                 // livello attuale (dissolvenza)
 
 bool ensureLedHttp() {
   if (WiFi.status() != WL_CONNECTED) { ledHttpReady = false; return false; }
@@ -256,30 +259,43 @@ bool ensureLedHttp() {
 }
 
 void pollTorcia() {
-  if (millis() - lastLedPoll < TORCIA_POLL_MS) return;
-  lastLedPoll = millis();
-
-  if (!ensureLedHttp()) return;
-  int code = ledHttp.GET();
-  if (code != 200) {
-    ledHttp.end();
-    ledHttpReady = false;          // riapri al prossimo giro
-    return;
+  // --- 1) Legge il livello voluto dal sito ---
+  if (millis() - lastLedPoll >= TORCIA_POLL_MS) {
+    lastLedPoll = millis();
+    if (ensureLedHttp()) {
+      int code = ledHttp.GET();
+      if (code != 200) {
+        ledHttp.end();
+        ledHttpReady = false;        // riapri al prossimo giro
+      } else {
+        String body = ledHttp.getString();
+        // risposta: {"level":128}
+        int i = body.indexOf("level");
+        if (i >= 0) {
+          i = body.indexOf(':', i);
+          if (i >= 0) {
+            int lvl = body.substring(i + 1).toInt();
+            if (lvl < 0) lvl = 0;
+            if (lvl > 255) lvl = 255;
+            if (lvl != ledTarget) {
+              ledTarget = lvl;
+              Serial.printf("Torcia → %d/255\n", ledTarget);
+            }
+          }
+        }
+      }
+    }
   }
-  String body = ledHttp.getString();
-  // risposta: {"level":128}
-  int i = body.indexOf("level");
-  if (i < 0) return;
-  i = body.indexOf(':', i);
-  if (i < 0) return;
-  int lvl = body.substring(i + 1).toInt();
-  if (lvl < 0) lvl = 0;
-  if (lvl > 255) lvl = 255;
 
-  if (lvl != lastLedLevel) {
-    lastLedLevel = lvl;
-    ledcWrite(TORCIA_GPIO, lvl);
-    Serial.printf("Torcia: %d/255\n", lvl);
+  // --- 2) Dissolvenza graduale verso il livello voluto ---
+  //    (invece di scattare: il LED "scivola" al nuovo valore)
+  if (ledCurrent != ledTarget && millis() - lastLedRamp >= TORCIA_RAMP_MS) {
+    lastLedRamp = millis();
+    int diff = ledTarget - ledCurrent;
+    int step = abs(diff) / 4;               // avvicinamento proporzionale
+    if (step < 1) step = 1;                 // almeno 1 → mai bloccato
+    ledCurrent += (diff > 0) ? step : -step;
+    ledcWrite(TORCIA_GPIO, ledCurrent);
   }
 }
 
